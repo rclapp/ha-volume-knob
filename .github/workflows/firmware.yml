@@ -1,0 +1,65 @@
+name: Build knob firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "esphome/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firmware
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        config: [volume-knob-hwcheck]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache ESPHome toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-esphome-2026.12.1-${{ runner.os }}
+
+      - name: Install ESPHome
+        run: pip install esphome==2026.12.1
+
+      - name: Build
+        run: esphome compile esphome/${{ matrix.config }}.yaml
+
+      - name: Collect firmware
+        run: |
+          mkdir -p out
+          cp "$(find esphome/.esphome/build -name firmware.factory.bin | head -n 1)" \
+            "out/${{ matrix.config }}.factory.bin"
+          cp "$(find esphome/.esphome/build -name firmware.ota.bin | head -n 1)" \
+            "out/${{ matrix.config }}.ota.bin"
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.config }}
+          path: out/
+
+      - name: Publish to the "firmware-latest" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view firmware-latest >/dev/null 2>&1 || \
+            gh release create firmware-latest --prerelease \
+              --title "Latest knob firmware (draft)" \
+              --notes "Built automatically from main. Draft: for testing only."
+          gh release upload firmware-latest out/* --clobber

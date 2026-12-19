@@ -89,6 +89,12 @@ screen sends the rest: `next_target` and `previous_target` for swipes,
 `play_pause` for a tap on the album art, `previous_track` and `next_track`
 for the skip buttons, and `select_target` for a pick from the list.
 
+The knob adds up its detents and sends at most one `rotate` event about
+every 200 ms, with the total in `steps`. The blueprint keeps a short queue
+and drops turns that arrive while the speakers are still changing, so the
+volume never keeps moving after you stop turning. An Echo group can take
+over a second per change, and replaying every detent would lag far behind.
+
 In ESPHome, for example:
 
 ```yaml
@@ -110,6 +116,11 @@ When the knob's ESPHome name is set, the blueprint calls the knob's
 | `playing` | Whether the now-playing player is playing. |
 | `title`, `artist` | The current song. |
 | `art_path` | Album art path on Home Assistant, to add to its URL. |
+
+## Development
+
+See the [development plan](docs/DEVELOPMENT_PLAN.md) for the hardware notes,
+the phases still to come, and what this project learned from others.
 
 ## Tests
 

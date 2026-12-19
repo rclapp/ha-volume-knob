@@ -91,8 +91,11 @@ blueprint:
       selector:
         text: {}
 
+# A short queue: turns that arrive while the speakers are still changing
+# are dropped, so the volume never keeps moving after the knob stops. The
+# knob adds up its detents and sends one turn about every 200 ms.
 mode: queued
-max: 10
+max: 2
 max_exceeded: silent
 
 variables:

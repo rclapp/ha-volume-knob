@@ -247,3 +247,28 @@ async def test_minimal_inputs(hass):
     await knob(hass, "long_press")
     assert hass.states.get(HELPER).state == "media_player.office"
     dest.unlink()
+
+
+async def test_fast_spin_does_not_pile_up(hass, calls):
+    """Turns that arrive while speakers are slow are dropped, not replayed."""
+    import asyncio
+
+    release = asyncio.Event()
+    started = []
+
+    async def slow_volume_set(call):
+        started.append(call.data["volume_level"])
+        await release.wait()
+
+    hass.services.async_register("media_player", "volume_set", slow_volume_set)
+    for _ in range(6):
+        hass.bus.async_fire(
+            "esphome.volume_knob",
+            {"device_id": KNOB, "action": "rotate", "steps": "1"},
+        )
+    await asyncio.sleep(0.05)
+    release.set()
+    await hass.async_block_till_done()
+    # One turn runs and one waits; the other four are dropped. Each run sets
+    # the group's two speakers, and the mock leaves their volumes unchanged.
+    assert started == [0.32, 0.52, 0.32, 0.52]

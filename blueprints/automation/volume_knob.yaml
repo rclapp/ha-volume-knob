@@ -8,7 +8,9 @@ blueprint:
     speaker groups. Turning the knob steps the volume of the selected speaker.
     For a speaker group, each speaker is stepped separately, so the balance
     between them is kept. A long press moves to the next speaker or group, a
-    press plays or pauses, and a double press skips the track.
+    press plays or pauses, and a double press skips the track. A touch
+    screen can send swipes, play or pause, skip back and forward, and pick a
+    speaker or group from a list.
 
 
     Alexa speaker groups need Alexa Media Player with the
@@ -177,7 +179,7 @@ actions:
       - alias: "Press: play or pause"
         conditions:
           - condition: template
-            value_template: "{{ knob_action == 'press' }}"
+            value_template: "{{ knob_action in ['press', 'play_pause'] }}"
         sequence:
           - action: media_player.media_play_pause
             continue_on_error: true
@@ -186,12 +188,35 @@ actions:
       - alias: "Double press: next track"
         conditions:
           - condition: template
-            value_template: "{{ knob_action == 'double_press' }}"
+            value_template: "{{ knob_action in ['double_press', 'next_track'] }}"
         sequence:
           - action: media_player.media_next_track
             continue_on_error: true
             target:
               entity_id: "{{ playback }}"
+      - alias: "Previous track"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'previous_track' }}"
+        sequence:
+          - action: media_player.media_previous_track
+            continue_on_error: true
+            target:
+              entity_id: "{{ playback }}"
+      - alias: "Pick from the list: choose a speaker or group by position"
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ knob_action == 'select_target'
+                 and trigger.event.data.index | default('') | string
+                     | regex_match('^[0-9]+$')
+                 and trigger.event.data.index | int < targets | count }}
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ helper }}"
+            data:
+              value: "{{ targets[trigger.event.data.index | int] }}"
       - alias: "Long press or swipe: choose another speaker or group"
         conditions:
           - condition: template

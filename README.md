@@ -14,6 +14,9 @@ Home Assistant media player.
   change, for example through Spotify, would set every speaker to one level.
 - **Long press** to move to the next speaker or group.
 - **Press** to play or pause, **double press** for the next track.
+- **On the touch screen:** swipe left or right to change speaker or group,
+  tap the album art to play or pause, tap to skip back or forward, or pick a
+  speaker or group from a list.
 - **The screen** shows the selected speaker or group, its volume, and the
   song and album art from your now-playing player (for example Spotify).
 
@@ -74,11 +77,17 @@ adds the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `action` | Other data | What the blueprint does |
 | --- | --- | --- |
 | `rotate` | `steps`: clicks, negative to turn down | Steps the volume. |
-| `press` | | Play or pause. |
-| `double_press` | | Next track. |
-| `long_press` | | Next speaker or group. |
-| `next_target` | | Next speaker or group. |
+| `press`, `play_pause` | | Play or pause. |
+| `double_press`, `next_track` | | Next track. |
+| `previous_track` | | Previous track. |
+| `long_press`, `next_target` | | Next speaker or group. |
 | `previous_target` | | Previous speaker or group. |
+| `select_target` | `index`: position in the list, from 0 | That speaker or group. |
+
+The dial sends `rotate`, `press`, `double_press` and `long_press`. The touch
+screen sends the rest: `next_target` and `previous_target` for swipes,
+`play_pause` for a tap on the album art, `previous_track` and `next_track`
+for the skip buttons, and `select_target` for a pick from the list.
 
 In ESPHome, for example:
 

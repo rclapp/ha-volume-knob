@@ -59,6 +59,7 @@ async def calls(hass):
             "volume": ("media_player", "volume_set"),
             "play_pause": ("media_player", "media_play_pause"),
             "next": ("media_player", "media_next_track"),
+            "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
         }.items()
     }
@@ -150,6 +151,26 @@ async def test_press_and_double_press(hass, calls):
     await knob(hass, "double_press")
     assert calls["play_pause"][0].data["entity_id"] == ["media_player.spotify"]
     assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+async def test_touch_controls(hass, calls):
+    """Tap play/pause, skip back and skip forward reach the playback player."""
+    await knob(hass, "play_pause")
+    await knob(hass, "previous_track")
+    await knob(hass, "next_track")
+    for name in ("play_pause", "previous", "next"):
+        assert calls[name][0].data["entity_id"] == ["media_player.spotify"]
+
+
+@pytest.mark.parametrize(
+    ("index", "expected"),
+    [("2", "media_player.kitchen"), ("0", GROUP), ("3", None), ("-1", None), ("x", None)],
+)
+async def test_select_target_from_list(hass, calls, index, expected):
+    """A list pick chooses by position; a bad position changes nothing."""
+    before = hass.states.get(HELPER).state
+    await knob(hass, "select_target", index=index)
+    assert hass.states.get(HELPER).state == (expected or before)
 
 
 async def test_long_press_cycles_and_previous_wraps(hass, calls):

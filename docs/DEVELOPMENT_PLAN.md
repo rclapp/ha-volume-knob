@@ -1,7 +1,7 @@
 # Development plan
 
 Status, December 2026: the Home Assistant blueprint is a tested draft. The
-knob firmware (ESPHome) starts when the hardware arrives.
+knob has arrived; the firmware (ESPHome) starts with stage 0 below.
 
 ## Hardware
 
@@ -18,23 +18,104 @@ ESP32-S3-Knob-Touch-LCD-1.8, with a built-in LiPo battery.
 | Encoder | A 8, B 7 | Also wake pins from deep sleep. |
 | Battery voltage | GPIO 1 (ADC1 channel 0), 1:2 divider | Reads the system rail; over about 4.35 V means USB is connected. |
 
-## Phases
+## Software
 
-1. **Blueprint.** Done as a draft: volume per speaker, groups stepped
-   speaker by speaker, target selection, playback, screen status.
-2. **ESPHome basics.** Display, backlight, encoder, touch, Wi-Fi and the
-   Home Assistant API. Confirm the pins above on the real board.
-3. **Knob events.** Send `esphome.volume_knob` events as the README
-   describes, with detents added up and sent about every 200 ms. Add the
-   `show_status` action for the screen.
-4. **Screen.** Volume arc, speaker or group name, song, album art, swipe
-   and tap areas, skip buttons, and the speaker list.
-5. **Battery and power.** Battery level, screen timeout, deep sleep and low
-   battery protection (see below).
-6. **Test on hardware.** Every control, each speaker type, an Alexa group,
-   battery life, and wake from sleep. Then drop the draft label.
-7. **Publish.** Make the repo public, write the buying and setup guide, and
-   post it to the Home Assistant community's Blueprints Exchange.
+ESPHome 2026.12 has everything the knob needs built in, so no custom
+drivers are required:
+
+| Need | ESPHome component |
+| --- | --- |
+| Display | `mipi_spi` with model `JC3636W518V2` (its startup sequence is this panel's ST77916 one) and the knob's own pins |
+| Touch | `cst816` |
+| Dial | `rotary_encoder`, plus a `binary_sensor` for the press |
+| Screen layout | `lvgl` |
+| Album art | `online_image`, from Home Assistant's media proxy URL |
+| Battery | `adc` |
+| Sleep | `deep_sleep` |
+| Wi-Fi setup | `improv_serial` and `captive_portal`, so the Wi-Fi password is typed into the browser during flashing and never put in a file |
+
+The firmware is built in this project's development sessions, flashed the
+first time over USB from a browser with [ESPHome Web](https://web.esphome.io),
+and updated over Wi-Fi after that.
+
+## Work plan
+
+Each stage ends with something to try on the knob. Volume tests use
+speakers with nothing playing.
+
+### Stage 0: first look (owner, about 30 minutes)
+
+- Check the label: GUITION JC3636K518C-I-YR1 or a Waveshare
+  ESP32-S3-Knob-Touch-LCD-1.8.
+- Charge it, and try the factory firmware: screen, touch, turning and
+  pressing the dial. Note what the demo shows.
+- Open [ESPHome Web](https://web.esphome.io) in Chrome or Edge on a
+  computer, plug the knob in with a USB-A to USB-C cable, and click
+  **Connect**. Note which chip is listed. It must be the ESP32-S3; if it
+  says ESP32, flip the USB-C plug. Don't install anything yet.
+- Optional: back up the factory firmware with `esptool`, so it can be put
+  back.
+
+### Stage 1: hardware check firmware
+
+A test build that confirms every pin before any real features:
+
+- The screen shows a test pattern, the dial count, the button state, the
+  touch position and the battery voltage.
+- Backlight dims and brightens with the dial.
+- Wi-Fi setup in the browser during flashing; it then appears in Home
+  Assistant's ESPHome integration.
+
+Done when every part works. A wrong pin is fixed here.
+
+### Stage 2: controls through Home Assistant
+
+- The dial and touch send `esphome.volume_knob` events: detents added up
+  and sent about every 200 ms; press, double press and long press;
+  swipes, taps and skip buttons.
+- Set up the blueprint with a short speaker list, starting downstairs.
+- Try each control on one WiiM, one Echo and one Alexa group.
+
+Done when every control works from the knob, with only a plain text screen.
+
+### Stage 3: the real screen
+
+- Volume arc, speaker or group name, and the speaker's position in the list.
+- Song title, artist and album art from Spotify.
+- Swipe area at the bottom, album art tap, skip buttons.
+- The speaker list, to jump straight to a speaker or group.
+- The first touch after the screen wakes only wakes it.
+
+### Stage 4: battery and power
+
+- Battery level and charging, also shown in Home Assistant.
+- Screen off after 60 s idle, deep sleep after an hour on battery, and
+  waking by dial or touch.
+- Low battery warning and protection.
+- Brightness that follows the sun.
+
+### Stage 5: daily use test (about a week)
+
+- Use it normally. Note anything slow, confusing or unreliable.
+- Measure battery life, and how quickly it is usable after sleep.
+- Fix what turns up, then drop the draft label.
+
+### Stage 6: publish
+
+- Make the repo public, so the import button works.
+- Write the buying and setup guide, with photos, and credit Rotary Remote.
+- Post to the Home Assistant community's Blueprints Exchange.
+
+## Decisions for the owner
+
+1. **Repo visibility.** While private, the blueprint has to be installed by
+   hand; public, the import button works. It can stay private until
+   stage 6.
+2. **Where firmware is built later.** In development sessions, as for the
+   first builds, or with the ESPHome Device Builder app on Home Assistant,
+   which is how most guide readers will do it. The Home Assistant Yellow
+   can build it, slowly.
+3. **The speaker list.** Which speakers and groups, in what order.
 
 ## Learnings from Rotary Remote
 

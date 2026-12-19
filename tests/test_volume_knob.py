@@ -1,0 +1,228 @@
+"""Run the volume knob blueprint on Home Assistant's automation engine."""
+
+from pathlib import Path
+import shutil
+
+import pytest
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import async_mock_service
+
+BLUEPRINT = Path(__file__).parents[1] / "blueprints/automation/volume_knob.yaml"
+KNOB = "knob-device-id"
+HELPER = "input_text.knob_target"
+GROUP = "media_player.outdoors"
+TARGETS = [GROUP, "media_player.office", "media_player.kitchen"]
+
+
+@pytest.fixture
+async def calls(hass):
+    """Set up the blueprint automation, players and mocked actions."""
+    dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BLUEPRINT, dest)
+    assert await async_setup_component(
+        hass, "input_text", {"input_text": {"knob_target": {"max": 255}}}
+    )
+    hass.states.async_set(
+        GROUP,
+        "idle",
+        {
+            "friendly_name": "Outdoors",
+            "volume_level": 0.5,
+            "speaker_group_members": [
+                "media_player.alexa_wiim",
+                "media_player.porch",
+                "media_player.offline",
+                "media_player.no_volume",
+            ],
+        },
+    )
+    hass.states.async_set("media_player.alexa_wiim", "idle", {"volume_level": 0.1})
+    hass.states.async_set("media_player.wiim", "idle", {"volume_level": 0.3})
+    hass.states.async_set("media_player.porch", "idle", {"volume_level": 0.5})
+    hass.states.async_set("media_player.offline", "unavailable", {"volume_level": 0.2})
+    hass.states.async_set("media_player.no_volume", "idle", {})
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.99})
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.31})
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {
+            "media_title": "Song",
+            "media_artist": "Artist",
+            "entity_picture": "/api/media_player_proxy/media_player.spotify?token=x",
+        },
+    )
+    mocks = {
+        name: async_mock_service(hass, domain, service)
+        for name, (domain, service) in {
+            "volume": ("media_player", "volume_set"),
+            "play_pause": ("media_player", "media_play_pause"),
+            "next": ("media_player", "media_next_track"),
+            "status": ("esphome", "volume_knob_show_status"),
+        }.items()
+    }
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "alias": "Volume knob",
+                "use_blueprint": {
+                    "path": "test/volume_knob.yaml",
+                    "input": {
+                        "knob": KNOB,
+                        "targets": TARGETS,
+                        "current_target": HELPER,
+                        "playback": "media_player.spotify",
+                        "step": 2,
+                        "volume_entities": {
+                            "media_player.alexa_wiim": "media_player.wiim"
+                        },
+                        "knob_node": "volume_knob",
+                    },
+                }
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("automation.volume_knob").state == "on"
+    yield mocks
+    dest.unlink()
+
+
+async def knob(hass, action, device_id=KNOB, **data):
+    """Send a knob event the way ESPHome does: values as strings."""
+    hass.bus.async_fire(
+        "esphome.volume_knob",
+        {"device_id": device_id, "action": action, **{k: str(v) for k, v in data.items()}},
+    )
+    await hass.async_block_till_done()
+
+
+def volume_calls(calls):
+    return sorted(
+        (tuple(sorted(c.data["entity_id"])), c.data["volume_level"])
+        for c in calls["volume"]
+    )
+
+
+async def test_turn_steps_each_group_speaker(hass, calls):
+    """Each available speaker with a volume steps by 3 clicks of 2%."""
+    await knob(hass, "rotate", steps=3)
+    assert volume_calls(calls) == [
+        (("media_player.porch",), 0.56),
+        (("media_player.wiim",), 0.36),
+    ]
+
+
+async def test_same_level_speakers_share_one_call(hass, calls):
+    hass.states.async_set("media_player.porch", "idle", {"volume_level": 0.3})
+    await knob(hass, "rotate", steps=-1)
+    assert volume_calls(calls) == [(("media_player.porch", "media_player.wiim"), 0.28)]
+
+
+async def test_turn_clamps_and_skips_unchanged(hass, calls):
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=5)
+    assert volume_calls(calls) == [(("media_player.office",), 1.0)]
+    calls["volume"].clear()
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 1.0})
+    await knob(hass, "rotate", steps=5)
+    assert calls["volume"] == []
+
+
+async def test_turn_down_to_zero(hass, calls):
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=-40)
+    assert volume_calls(calls) == [(("media_player.kitchen",), 0.0)]
+
+
+async def test_other_device_is_ignored(hass, calls):
+    await knob(hass, "rotate", device_id="another-knob", steps=3)
+    assert calls["volume"] == []
+
+
+async def test_press_and_double_press(hass, calls):
+    await knob(hass, "press")
+    await knob(hass, "double_press")
+    assert calls["play_pause"][0].data["entity_id"] == ["media_player.spotify"]
+    assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+async def test_long_press_cycles_and_previous_wraps(hass, calls):
+    await knob(hass, "long_press")
+    assert hass.states.get(HELPER).state == "media_player.office"
+    await knob(hass, "next_target")
+    await knob(hass, "next_target")
+    assert hass.states.get(HELPER).state == GROUP
+    await knob(hass, "previous_target")
+    assert hass.states.get(HELPER).state == "media_player.kitchen"
+
+
+async def test_status_sent_to_screen(hass, calls):
+    await knob(hass, "long_press")
+    status = calls["status"][-1].data
+    assert status["target_name"] == "media_player.office"
+    assert status["target_index"] == 1
+    assert status["target_count"] == 3
+    assert status["volume"] == 99
+    assert status["playing"] is True
+    assert status["title"] == "Song"
+    assert status["artist"] == "Artist"
+    assert status["art_path"].startswith("/api/media_player_proxy/")
+
+
+async def test_group_status_is_average_of_speakers(hass, calls):
+    calls["status"].clear()
+    await knob(hass, "press")
+    status = calls["status"][-1].data
+    assert status["target_name"] == "Outdoors"
+    assert status["volume"] == 40  # wiim 0.3 and porch 0.5
+
+
+async def test_unknown_action_only_refreshes(hass, calls):
+    await knob(hass, "swipe_up")
+    assert calls["volume"] == [] and calls["play_pause"] == []
+    assert calls["status"]
+
+
+async def test_minimal_inputs(hass):
+    """Optional inputs left out: no overrides and no screen."""
+    dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BLUEPRINT, dest)
+    assert await async_setup_component(
+        hass, "input_text", {"input_text": {"knob_target": {"max": 255}}}
+    )
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5})
+    hass.states.async_set("media_player.spotify", "paused", {})
+    volume = async_mock_service(hass, "media_player", "volume_set")
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "alias": "Volume knob",
+                "use_blueprint": {
+                    "path": "test/volume_knob.yaml",
+                    "input": {
+                        "knob": KNOB,
+                        "targets": ["media_player.office"],
+                        "current_target": HELPER,
+                        "playback": "media_player.spotify",
+                    },
+                },
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1)
+    assert [(c.data["entity_id"], c.data["volume_level"]) for c in volume] == [
+        (["media_player.office"], 0.52)
+    ]
+    await knob(hass, "long_press")
+    assert hass.states.get(HELPER).state == "media_player.office"
+    dest.unlink()

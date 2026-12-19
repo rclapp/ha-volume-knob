@@ -1,0 +1,243 @@
+blueprint:
+  name: Rotary volume knob (draft)
+  description: >
+    **DRAFT: not yet tested on the knob hardware.**
+
+
+    Turn an ESPHome rotary knob into a volume remote for your speakers and
+    speaker groups. Turning the knob steps the volume of the selected speaker.
+    For a speaker group, each speaker is stepped separately, so the balance
+    between them is kept. A long press moves to the next speaker or group, a
+    press plays or pauses, and a double press skips the track.
+
+
+    Alexa speaker groups need Alexa Media Player with the
+    `speaker_group_members` attribute. Other media players are treated as one
+    speaker.
+
+
+    The knob sends `esphome.volume_knob` events. See the project README for
+    the event format and the matching ESPHome config.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+  source_url: https://github.com/rclapp/ha-volume-knob/blob/main/blueprints/automation/volume_knob.yaml
+  input:
+    knob:
+      name: Knob
+      description: The ESPHome knob device.
+      selector:
+        device:
+          filter:
+            - integration: esphome
+    targets:
+      name: Speakers and groups
+      description: >
+        The players the knob controls, in the order a long press steps through
+        them. The first one is used until another is chosen.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: media_player
+    current_target:
+      name: Current target helper
+      description: >
+        A Text helper (input_text) that remembers which speaker or group is
+        selected. Create one under Settings > Devices & services > Helpers.
+      selector:
+        entity:
+          filter:
+            - domain: input_text
+    playback:
+      name: Now playing player
+      description: >
+        The player whose song is shown and controlled, for example your
+        Spotify player. It can also be one of the speakers above.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+    step:
+      name: Volume per click
+      description: How much one click of the knob changes the volume.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          unit_of_measurement: "%"
+    volume_entities:
+      name: Volume overrides (optional)
+      description: >
+        Set a speaker's volume through another entity. For example, map the
+        Alexa entity of a WiiM to its WiiM entity, which changes volume
+        faster. One pair per line, in the form
+        `media_player.alexa_entity: media_player.wiim_entity`.
+      default: {}
+      selector:
+        object: {}
+    knob_node:
+      name: Knob ESPHome name (optional)
+      description: >
+        The knob's ESPHome device name, for example `volume_knob`. When set,
+        the blueprint sends the selected speaker, its volume and the song to
+        the knob's screen through the `esphome.<name>_show_status` action.
+        Leave it empty if your knob has no screen.
+      default: ""
+      selector:
+        text: {}
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+variables:
+  targets: !input targets
+  helper: !input current_target
+  playback: !input playback
+  step: !input step
+  overrides: !input volume_entities
+  node: !input knob_node
+
+triggers:
+  - trigger: event
+    event_type: esphome.volume_knob
+    event_data:
+      device_id: !input knob
+    id: knob
+  - trigger: state
+    entity_id: !input current_target
+    id: refresh
+  - trigger: state
+    entity_id: !input playback
+    id: refresh
+  - trigger: state
+    entity_id: !input targets
+    id: refresh
+
+conditions:
+  - condition: template
+    value_template: "{{ targets | count > 0 }}"
+
+actions:
+  - variables:
+      knob_action: >-
+        {{ trigger.event.data.action | default('') if trigger.id == 'knob'
+        else 'refresh' }}
+      target: >-
+        {% set t = states(helper) %}
+        {{ t if t in targets else targets[0] }}
+      members: >-
+        {% set m = state_attr(target, 'speaker_group_members') %}
+        {{ m if m is list and m | count > 0 else [target] }}
+      volume_players: >-
+        {% set ns = namespace(out=[]) %}
+        {% for m in members %}
+          {% set e = overrides.get(m, m) if overrides is mapping else m %}
+          {% if e not in ns.out %}{% set ns.out = ns.out + [e] %}{% endif %}
+        {% endfor %}
+        {{ ns.out }}
+  - choose:
+      - alias: "Turn: step every speaker by the same amount"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'rotate' }}"
+        sequence:
+          - variables:
+              steps: "{{ trigger.event.data.steps | default(0) | int(0) }}"
+              plan: >-
+                {% set ns = namespace(items=[]) %}
+                {% for e in volume_players %}
+                  {% set v = state_attr(e, 'volume_level') %}
+                  {% if states(e) not in ['unavailable', 'unknown']
+                     and v is number %}
+                    {% set n = ([([v + steps * step / 100, 0] | max), 1]
+                                | min) | round(2) %}
+                    {% if n != v %}
+                      {% set ns.items = ns.items + [{'entity': e, 'level': n}] %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.items }}
+          # Speakers that reach the same level share one call, so a group
+          # changes together rather than one speaker at a time.
+          - repeat:
+              for_each: "{{ plan | map(attribute='level') | unique | list }}"
+              sequence:
+                - action: media_player.volume_set
+                  continue_on_error: true
+                  target:
+                    entity_id: >-
+                      {{ plan | selectattr('level', 'eq', repeat.item)
+                         | map(attribute='entity') | list }}
+                  data:
+                    volume_level: "{{ repeat.item }}"
+      - alias: "Press: play or pause"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'press' }}"
+        sequence:
+          - action: media_player.media_play_pause
+            continue_on_error: true
+            target:
+              entity_id: "{{ playback }}"
+      - alias: "Double press: next track"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'double_press' }}"
+        sequence:
+          - action: media_player.media_next_track
+            continue_on_error: true
+            target:
+              entity_id: "{{ playback }}"
+      - alias: "Long press or swipe: choose another speaker or group"
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ knob_action in ['long_press', 'next_target',
+                 'previous_target'] }}
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ helper }}"
+            data:
+              value: >-
+                {% set i = targets.index(target) %}
+                {% set d = -1 if knob_action == 'previous_target' else 1 %}
+                {{ targets[(i + d) % (targets | count)] }}
+  # Send what the screen shows. Variables here are read after the change.
+  - if:
+      - condition: template
+        value_template: "{{ node | string | length > 0 }}"
+    then:
+      - variables:
+          shown: >-
+            {% set t = states(helper) %}
+            {{ t if t in targets else targets[0] }}
+          shown_players: >-
+            {% set m = state_attr(shown, 'speaker_group_members') %}
+            {% set ns = namespace(out=[]) %}
+            {% for p in (m if m is list and m | count > 0 else [shown]) %}
+              {% set e = overrides.get(p, p) if overrides is mapping else p %}
+              {% if e not in ns.out %}{% set ns.out = ns.out + [e] %}{% endif %}
+            {% endfor %}
+            {{ ns.out }}
+          levels: >-
+            {{ shown_players | reject('is_state', ['unavailable', 'unknown'])
+               | map('state_attr', 'volume_level') | select('number')
+               | list }}
+      - action: "esphome.{{ node }}_show_status"
+        continue_on_error: true
+        data:
+          target_name: "{{ state_attr(shown, 'friendly_name') or shown }}"
+          target_index: "{{ targets.index(shown) }}"
+          target_count: "{{ targets | count }}"
+          volume: >-
+            {{ ((levels | sum / levels | count) * 100) | round | int
+               if levels | count > 0 else -1 }}
+          playing: "{{ is_state(playback, 'playing') }}"
+          title: "{{ state_attr(playback, 'media_title') or '' }}"
+          artist: "{{ state_attr(playback, 'media_artist') or '' }}"
+          art_path: "{{ state_attr(playback, 'entity_picture') or '' }}"

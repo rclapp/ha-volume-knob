@@ -153,6 +153,11 @@ Done when every control works from the knob, with only a plain text screen.
 
 ### Stage 4: battery and power
 
+- **Idea from stage 3 testing:** a sound visualizer around the album art.
+  Spotify and Home Assistant don't expose the audio, so it would be an
+  animation that follows playback state (and maybe tempo from track
+  metadata), not a real spectrum. Decide whether that's worth it.
+
 - Battery level and charging, also shown in Home Assistant.
 - Screen off after 60 s idle, deep sleep after an hour on battery, and
   waking by dial or touch.

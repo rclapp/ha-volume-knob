@@ -667,6 +667,7 @@ text_sensor:
 
 lvgl:
   displays: [knob_display]
+  # Long titles scroll on one line rather than wrapping into the next.
   touchscreens: [knob_touch]
   buffer_size: 25%
   style_definitions:
@@ -708,7 +709,7 @@ lvgl:
             align: CENTER
             y: -122
             width: 220
-            long_mode: DOT
+            long_mode: SCROLL_CIRCULAR
             text_align: CENTER
             text_color: 0xFFFFFF
             text_font: montserrat_20
@@ -772,9 +773,9 @@ lvgl:
         - label:
             id: title_label
             align: CENTER
-            y: 82
+            y: 84
             width: 230
-            long_mode: DOT
+            long_mode: SCROLL_CIRCULAR
             text_align: CENTER
             text_color: 0xFFFFFF
             text_font: montserrat_16
@@ -782,9 +783,9 @@ lvgl:
         - label:
             id: artist_label
             align: CENTER
-            y: 102
-            width: 210
-            long_mode: DOT
+            y: 105
+            width: 200
+            long_mode: SCROLL_CIRCULAR
             text_align: CENTER
             text_color: 0x909090
             text_font: montserrat_14

@@ -96,7 +96,18 @@ after a restart.
 
 ### Stage 2: controls through Home Assistant
 
-**Found while testing (20 December 2026):**
+**Results (20 December 2026): done.** Every control works from the knob
+with a plain text screen: turning on a WiiM, an Echo and an Alexa group;
+hold to change speaker (with a buzz); swipes; tap and double tap; edge taps
+for track skips, tested with Spotify playing on a phone. `select_target`
+waits for the speaker list in stage 3.
+
+Firmware updates: build on the Mac (`esphome compile`, about 40 s once the
+toolchain is installed) and upload with `esphome upload --device
+192.168.1.81`. ESPHome's own OTA compresses the image and took about 15 s
+at -80 dBm, where the web page upload failed every time.
+
+**Found while testing:**
 
 - Volume on the WiiM follows each click within about 30 ms.
 - Echo volumes reach Home Assistant about 5 s late: Alexa Media Player keeps
@@ -106,6 +117,10 @@ after a restart.
   the volume is set.
 - Holding still drifts more than 25 px, so a hold now allows 40 px, takes
   0.6 s, and the screen shows "Hold..." while it counts.
+- Haptics: the DRV2605 answers at 0x5A. With its defaults the motor is
+  barely felt. At a higher voltage, LRA open-loop mode gives a clear buzz
+  (used for a completed hold) and ERM mode a lighter click (for detents
+  later). `esphome.volume_knob_haptic_test` tries modes and effects.
 
 - The dial and touch send `esphome.volume_knob` events: detents added up
   and sent about every 200 ms; press, double press and long press;

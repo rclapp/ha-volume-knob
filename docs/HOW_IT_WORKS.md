@@ -33,6 +33,41 @@ There are three pieces, and the knob itself knows nothing about speakers:
 3. **Home Assistant's media players** do the work: any player that supports
    `media_player.volume_set` works.
 
+## What happens when you turn the dial
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant Knob as Knob (ESPHome)
+  participant HA as Home Assistant<br/>blueprint automation
+  participant Spk as Speakers<br/>(WiiM, Echo...)
+  You->>Knob: turn 3 clicks
+  Note over Knob: adds clicks up,<br/>sends at most every 200 ms
+  Knob->>HA: event esphome.volume_knob<br/>action: rotate, steps: 3
+  Note over HA: reads the selected speaker<br/>from the Text helper;<br/>group → its members
+  HA->>Spk: media_player.volume_set<br/>(each speaker +6% from its own level)
+  HA->>Knob: show_status(speaker, volume, song, art)
+  Knob-->>You: volume number shows for 3 s
+  Spk-->>HA: state changes (new volume, new song)
+  HA->>Knob: show_status (refresh)
+  opt album art changed
+    Knob->>HA: GET art_path (media proxy)
+    HA-->>Knob: JPEG
+  end
+```
+
+And when the knob restarts or reconnects:
+
+```mermaid
+sequenceDiagram
+  participant Knob as Knob (ESPHome)
+  participant HA as Home Assistant
+  Knob->>HA: connects (ESPHome API)
+  Knob->>HA: event action: refresh
+  HA->>Knob: show_status (speaker list, volume, song, art)
+```
+
 Keeping the speaker logic in Home Assistant means the knob never needs a
 firmware update to support a new speaker, and the blueprint can be tested
 on Home Assistant's own engine.
@@ -138,7 +173,7 @@ how each stage was tested.
 | Home Assistant | 2024.10 (blueprint) | 2026.12 |
 | ESPHome (to build) | 2026.12.0 | 2026.12.1 |
 | Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
-| Alexa groups | Alexa Media Player with `speaker_group_members` (PR #3886) | AMP fork branch `test/knob-combined` |
+| Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP branch `test/knob-combined` |
 | Network | The knob must reach Home Assistant over HTTP for album art | |
 
 ## Limits

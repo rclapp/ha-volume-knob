@@ -7,6 +7,20 @@ an idle clock when nothing is.
 
 **[Read the story of how it was built →](https://rclapp.github.io/ha-volume-knob/)**
 
+> **Focus:** built and tested with **Home Assistant**, **WiiM** and
+> **Alexa (Echo)** speakers. Alexa isn't required: the knob controls Home
+> Assistant media players, so any speaker Home Assistant can set the volume
+> of should work (Sonos, Cast, Music Assistant and others are untested so
+> far; reports welcome).
+
+```mermaid
+flowchart LR
+  K["Knob<br/>ESPHome firmware"] -- "events: rotate, press, swipe..." --> B["Blueprint<br/>in Home Assistant"]
+  B -- "show_status: speaker, volume, song, art" --> K
+  B -- "volume_set, play/pause, skip" --> P["Media players<br/>WiiM, Echo, Spotify..."]
+  P -- "state changes" --> B
+```
+
 - **Turn** to step the volume. For a speaker group, every speaker steps by
   the same amount, so the balance between them is kept.
 - **Tap** the album art to play or pause; tap the left or right edge to
@@ -108,17 +122,29 @@ Open **Rotary volume knob** and choose:
 | Volume overrides | Optional. Set a speaker's volume through another entity, for example a WiiM's Alexa entity through its WiiM entity, which responds faster. |
 | Knob ESPHome name | The knob's ESPHome name, usually `volume_knob`, so the screen gets its status. |
 
-## Alexa speaker groups
+## Open pull requests this relies on
 
-For an Alexa speaker group, the blueprint steps each speaker in it, using
-the group's `speaker_group_members` attribute. That attribute, the volume
-of idle Echos, and showing a new volume at once come from three Alexa Media
-Player changes, not yet released:
-[#3886](https://github.com/alandtse/alexa_media_player/pull/3886),
-[#3887](https://github.com/alandtse/alexa_media_player/pull/3887) and
-[#3888](https://github.com/alandtse/alexa_media_player/pull/3888).
-Until then, an Alexa group is treated as one speaker, and an Echo's volume
-can take about 5 s to show.
+Nothing is required for WiiM or other Home Assistant media players. For
+Alexa (Echo) speakers, three changes to
+[Alexa Media Player](https://github.com/alandtse/alexa_media_player) are
+**recommended**. They are open, not yet released (December 2026):
+
+| PR | What it adds | Without it |
+| --- | --- | --- |
+| [#3886](https://github.com/alandtse/alexa_media_player/pull/3886) | `speaker_group_members` for Alexa speaker groups and pairs, even when idle | An Alexa group is one speaker: the volume is set group-wide, not stepped per speaker, and its balance isn't kept. |
+| [#3887](https://github.com/alandtse/alexa_media_player/pull/3887) | Volumes of idle Echos | An idle Echo may have no volume, so it's skipped when turning and the screen shows `--`. |
+| [#3888](https://github.com/alandtse/alexa_media_player/pull/3888) | Shows a volume set from Home Assistant at once | The screen catches up about 5 s after you turn, and quick turns step from the old level. |
+
+To try all three before they're released, install Alexa Media Player from
+the combined test branch
+[`rclapp/alexa_media_player@test/knob-combined`](https://github.com/rclapp/alexa_media_player/tree/test/knob-combined)
+(in HACS: add it as a custom repository and choose that branch), then
+restart Home Assistant. To go back, redownload the released version in
+HACS.
+
+A **volume override** in the blueprint is a good alternative for an Echo
+that's paired with a WiiM: map the Alexa entity to the WiiM entity and the
+volume goes through the WiiM, which responds in about 30 ms.
 
 ## Documentation
 

@@ -9,7 +9,7 @@
 # Touch, since the dial has no press:
 #   tap in the middle      press (play or pause)
 #   double tap             double_press (next track)
-#   hold for 0.7 s         long_press (next speaker or group)
+#   hold for 0.6 s         long_press (next speaker or group)
 #   swipe left / right     next_target / previous_target
 #   tap the left edge      previous_track
 #   tap the right edge     next_track
@@ -215,6 +215,7 @@ touchscreen:
           id(touch_start_ms) = millis();
           id(touch_x0) = id(touch_x) = touch.x;
           id(touch_y0) = id(touch_y) = touch.y;
+          lv_label_set_text(id(last_label), "Touch...");
     on_update:
       - lambda: |-
           if (!touches.empty()) {
@@ -233,8 +234,11 @@ touchscreen:
             id(send_action)->execute(dx < 0 ? "next_target" : "previous_target");
             return;
           }
-          // Moved but not a clear swipe: ignore.
-          if (abs(dx) > 25 || abs(dy) > 25) return;
+          // Moved but not a clear swipe: ignore, and say so.
+          if (abs(dx) > 40 || abs(dy) > 40) {
+            lv_label_set_text(id(last_label), "Not a tap or swipe");
+            return;
+          }
           // Taps on the left and right edges skip tracks.
           bool middle_band = id(touch_y0) > 110 && id(touch_y0) < 250;
           if (middle_band && id(touch_x0) < 90) {
@@ -308,14 +312,21 @@ interval:
                         return std::string("Sent rotate ") +
                                (id(sent_steps) > 0 ? "+" : "") +
                                std::to_string(id(sent_steps));
-  # Long press: held 0.7 s without moving.
+  # Long press: held 0.6 s without moving more than 40 px. Fingers drift
+  # more than expected while holding still. Shows "Hold..." from 0.25 s so
+  # it is clear the hold is being counted.
   - interval: 50ms
     then:
       - lambda: |-
           if (!id(touch_down) || id(long_fired)) return;
-          if (millis() - id(touch_start_ms) < 700) return;
-          if (abs(id(touch_x) - id(touch_x0)) > 25 ||
-              abs(id(touch_y) - id(touch_y0)) > 25) return;
+          if (abs(id(touch_x) - id(touch_x0)) > 40 ||
+              abs(id(touch_y) - id(touch_y0)) > 40) return;
+          uint32_t held = millis() - id(touch_start_ms);
+          if (held >= 250 && held < 600) {
+            lv_label_set_text(id(last_label), "Hold...");
+            return;
+          }
+          if (held < 600) return;
           id(long_fired) = true;
           id(tap_timer)->stop();
           id(send_action)->execute("long_press");

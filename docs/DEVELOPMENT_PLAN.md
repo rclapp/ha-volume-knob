@@ -96,6 +96,17 @@ after a restart.
 
 ### Stage 2: controls through Home Assistant
 
+**Found while testing (20 December 2026):**
+
+- Volume on the WiiM follows each click within about 30 ms.
+- Echo volumes reach Home Assistant about 5 s late: Alexa Media Player keeps
+  the new level but waits for Amazon's push before writing the state. The
+  screen shows old levels meanwhile, and clicks in that window step from
+  them. The fix belongs in Alexa Media Player: write the state as soon as
+  the volume is set.
+- Holding still drifts more than 25 px, so a hold now allows 40 px, takes
+  0.6 s, and the screen shows "Hold..." while it counts.
+
 - The dial and touch send `esphome.volume_knob` events: detents added up
   and sent about every 200 ms; press, double press and long press;
   swipes, taps and skip buttons.
@@ -111,6 +122,19 @@ Done when every control works from the knob, with only a plain text screen.
 - Swipe area at the bottom, album art tap, skip buttons.
 - The speaker list, to jump straight to a speaker or group.
 - The first touch after the screen wakes only wakes it.
+- **Settings screen**, opened by swiping down from the top edge (a small
+  handle at the top shows it is there), closed by swiping up or after about
+  10 s. Tap a row to pick it, turn the dial to change it:
+  - Brightness, kept on the knob.
+  - Wi-Fi: signal, network, IP address, and "Set up Wi-Fi again", which
+    opens the setup hotspot.
+  - Power: battery level and charging, screen-off time, "Sleep now". The
+    side switch stays the real off switch.
+  - About: firmware and ESPHome versions, uptime, MAC address.
+
+  A swipe down rather than a gear icon: the round screen has little room,
+  a tap in the middle is play or pause, and left and right swipes change
+  speaker. Swipe up is kept for the speaker list.
 
 ### Stage 4: battery and power
 

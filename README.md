@@ -86,7 +86,7 @@ adds the knob's `device_id`, which the blueprint uses to ignore other knobs.
 
 The dial sends `rotate`. It has no push button, so the touch screen sends
 the rest: a tap is `press`, a double tap `double_press`, and holding for
-0.7 s `long_press`; swipes send `next_target` and `previous_target`, and
+0.6 s `long_press`; swipes send `next_target` and `previous_target`, and
 taps on the left and right edges `previous_track` and `next_track`. Later
 firmware adds `play_pause` for a tap on the album art and `select_target`
 for a pick from the list.

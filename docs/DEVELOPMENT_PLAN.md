@@ -151,13 +151,25 @@ Done when every control works from the knob, with only a plain text screen.
   a tap in the middle is play or pause, and left and right swipes change
   speaker. Swipe up is kept for the speaker list.
 
+**Stage 3 results (firmware 0.4):**
+
+- Redesigned from the design review (one typeface, Inter; one accent,
+  amber #FFB547; 172 px album art; thin arc with a thumb; dots for the
+  speaker position; grey pill for messages). The mockups are in the
+  "Volume knob screen redesign" design canvas.
+- **Idle clock**, analog or digital, picked under Settings → Clock face
+  and kept across restarts. Time comes from Home Assistant. It replaces
+  the main screen after 5 s idle when nothing is playing, or 30 s when
+  something is; music starting brings the main screen back. The screen
+  turns off after 2 min idle. A touch or click on the clock goes back to
+  the main screen and does nothing else.
+- The knob asks Home Assistant for its status when it connects, so a
+  restart no longer leaves placeholders on screen.
+- Still to do from the list above: Wi-Fi setup hotspot row, "Sleep now",
+  MAC address.
+
 ### Stage 4: battery and power
 
-- **Standing clock** when nothing is playing: show the time (from Home
-  Assistant's clock) instead of an empty art box, dimmed, so the knob is
-  useful on a shelf. Decided: when nothing is playing, the clock replaces
-  the main screen; when the knob is left alone, the clock comes first and
-  the screen turns off after the screen timeout.
 - **Screen timeout setting** in the settings screen (for example 30 s, 1
   min, 5 min, never), kept across restarts, instead of the fixed 60 s.
 - **Idea from stage 3 testing:** a sound visualizer around the album art.

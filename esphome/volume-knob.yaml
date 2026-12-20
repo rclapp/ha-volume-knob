@@ -16,8 +16,12 @@
 #   swipe down from top    settings
 # Speaker list: turn to choose, tap to pick (select_target), swipe down to
 # go back. Settings: tap a row, turn to change it, swipe up to go back.
-# Both close by themselves after 15 s. The screen turns off after 60 s
-# idle; the first touch or click after that only wakes it.
+# Both close by themselves after 15 s.
+#
+# Idle: the clock (analog or digital, chosen in settings) replaces the main
+# screen after 5 s when nothing is playing, or after 30 s when something
+# is. The screen turns off after 2 min idle. The first touch or click on
+# the clock or on a dark screen only wakes it back to the main screen.
 #
 # ha_url is where the knob fetches album art from. Set it to your Home
 # Assistant's local address if homeassistant.local doesn't resolve, for
@@ -27,9 +31,11 @@ substitutions:
   name: volume-knob
   friendly_name: Volume Knob
   ha_url: http://homeassistant.local:8123
-  # Seconds before the screen turns off, and before the list or settings
-  # close by themselves.
-  screen_timeout: "60"
+  # Idle seconds before the clock shows (nothing playing / playing), before
+  # the screen turns off, and before the list or settings close.
+  clock_idle_timeout: "5"
+  clock_timeout: "30"
+  screen_timeout: "120"
   menu_timeout: "15"
 
 esphome:
@@ -39,7 +45,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.3"
+    version: "0.4"
 
 esp32:
   variant: esp32s3
@@ -56,6 +62,14 @@ logger:
   hardware_uart: USB_SERIAL_JTAG
 
 api:
+  # Ask Home Assistant for the current status as soon as it connects, so a
+  # restarted knob doesn't sit on placeholders.
+  on_client_connected:
+    - delay: 2s
+    - homeassistant.event:
+        event: esphome.volume_knob
+        data:
+          action: refresh
   actions:
     # Called by the blueprint after every change, as
     # esphome.volume_knob_show_status.
@@ -75,19 +89,35 @@ api:
             id(target_index_g) = target_index;
             id(target_count_g) = target_count;
             id(target_names_g) = target_names;
-            lv_label_set_text(id(target_label), target_name.c_str());
-            // The built-in fonts have no dots, so the position is "2 / 3".
-            std::string pos = target_count > 1
-                ? std::to_string(target_index + 1) + " / " + std::to_string(target_count)
-                : "";
-            lv_label_set_text(id(position_label), pos.c_str());
-            lv_label_set_text(id(volume_label),
-                              volume < 0 ? "--" : (std::to_string(volume) + "%").c_str());
+            id(target_name_g) = target_name;
+            id(volume_g) = volume;
+            bool was_playing = id(playing_g);
+            id(playing_g) = playing;
+            // The speaker is a small upper-case label over the art.
+            std::string up = target_name;
+            for (auto &c : up) c = toupper((unsigned char) c);
+            lv_label_set_text(id(target_label), up.c_str());
+            // One dot per speaker, the current one white.
+            lv_obj_t *dots[] = {id(dot_0), id(dot_1), id(dot_2), id(dot_3),
+                                id(dot_4), id(dot_5), id(dot_6), id(dot_7)};
+            for (int i = 0; i < 8; i++) {
+              if (target_count > 1 && i < target_count) lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+              else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_style_bg_color(dots[i], lv_color_hex(i == target_index ? 0xFFFFFF : 0x4A4A4A), 0);
+            }
+            lv_label_set_text(id(volume_label), volume < 0 ? "--" : std::to_string(volume).c_str());
+            if (volume < 0) lv_obj_add_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             lv_label_set_text(id(title_label), title.c_str());
             lv_label_set_text(id(artist_label), artist.c_str());
-            if (playing) lv_obj_add_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
-            else if (!title.empty()) lv_obj_remove_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
-            else lv_obj_add_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
+            if (!playing && !title.empty()) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+            // Music starting while the clock is up brings the main screen back.
+            if (playing && !was_playing && id(ui_mode) == 3) {
+              id(last_input_ms) = millis();
+              id(close_menu)->execute();
+            }
+            if (id(ui_mode) == 3) id(update_clock)->execute();
         - lvgl.arc.update:
             id: vol_arc
             value: !lambda "return volume < 0 ? 0 : volume;"
@@ -139,6 +169,10 @@ captive_portal:
 
 improv_serial:
 
+time:
+  - platform: homeassistant
+    id: ha_time
+
 http_request:
   timeout: 10s
   verify_ssl: false
@@ -176,7 +210,7 @@ globals:
   - id: touch_y
     type: int
     initial_value: "0"
-  # 0 main screen, 1 speaker list, 2 settings.
+  # 0 main screen, 1 speaker list, 2 settings, 3 clock.
   - id: ui_mode
     type: int
     initial_value: "0"
@@ -194,7 +228,21 @@ globals:
     type: bool
     restore_value: true
     initial_value: "true"
+  # The idle clock: analog or digital. Kept across restarts.
+  - id: clock_analog
+    type: bool
+    restore_value: true
+    initial_value: "true"
   # From the last show_status.
+  - id: target_name_g
+    type: std::string
+    initial_value: '""'
+  - id: volume_g
+    type: int
+    initial_value: "-1"
+  - id: playing_g
+    type: bool
+    initial_value: "false"
   - id: target_index_g
     type: int
     initial_value: "0"
@@ -246,9 +294,11 @@ script:
     parameters:
       text: string
     then:
-      - lambda: "lv_label_set_text(id(toast_label), text.c_str());"
+      - lambda: |-
+          lv_label_set_text(id(toast_label), text.c_str());
+          lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
       - delay: 1500ms
-      - lambda: 'lv_label_set_text(id(toast_label), "");'
+      - lambda: "lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);"
   # DRV2605: set up the motor mode, then play one library effect.
   # LRA open loop gives a clear buzz on this knob's motor (used for a
   # completed hold); ERM gives a lighter click (used for dial clicks).
@@ -312,23 +362,120 @@ script:
     then:
       - lambda: "id(ui_mode) = 0;"
       - lvgl.page.show: main_page
-  # Redraw the settings rows; the chosen row is shown in amber.
+  - id: open_clock
+    then:
+      - lambda: "id(ui_mode) = 3;"
+      - script.execute: update_clock
+      - if:
+          condition:
+            lambda: "return id(clock_analog);"
+          then:
+            - lvgl.page.show: clock_analog_page
+          else:
+            - lvgl.page.show: clock_digital_page
+  # Redraw whichever clock face is chosen. The analog face's ticks and hands
+  # are LVGL lines, made the first time it is drawn.
+  - id: update_clock
+    then:
+      - lambda: |-
+          static const char *days[] = {"Sunday", "Monday", "Tuesday", "Wednesday",
+                                       "Thursday", "Friday", "Saturday"};
+          static const char *months[] = {"January", "February", "March", "April",
+                                         "May", "June", "July", "August",
+                                         "September", "October", "November", "December"};
+          auto t = id(ha_time).now();
+          char buf[64];
+          // Status line on both faces: "ECHO STUDIO · 53%".
+          std::string st = id(target_name_g);
+          for (auto &c : st) c = toupper((unsigned char) c);
+          if (id(volume_g) >= 0) st += " \u00B7 " + std::to_string(id(volume_g)) + "%";
+          lv_label_set_text(id(clock_status_d), st.c_str());
+          lv_label_set_text(id(clock_status_a), st.c_str());
+          if (!t.is_valid()) {
+            lv_label_set_text(id(clock_time), "--:--");
+            lv_label_set_text(id(clock_date), "");
+            lv_label_set_text(id(clock_date_a), "");
+            return;
+          }
+          int h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+          snprintf(buf, sizeof(buf), "%d:%02d", h12, t.minute);
+          lv_label_set_text(id(clock_time), buf);
+          snprintf(buf, sizeof(buf), "%s, %s %d", days[t.day_of_week - 1],
+                   months[t.month - 1], t.day_of_month);
+          lv_label_set_text(id(clock_date), buf);
+          snprintf(buf, sizeof(buf), "%.3s %d", days[t.day_of_week - 1], t.day_of_month);
+          std::string d = buf;
+          for (auto &c : d) c = toupper((unsigned char) c);
+          lv_label_set_text(id(clock_date_a), d.c_str());
+
+          // Analog face, centre (180, 180). Angles from 12 o'clock, clockwise.
+          static lv_point_precise_t tick_pts[60][2];
+          static lv_point_precise_t hand_pts[3][2];
+          static lv_obj_t *hands[3] = {nullptr, nullptr, nullptr};
+          auto at = [](float deg, float r, lv_point_precise_t &p) {
+            float a = deg * 3.14159265f / 180.0f;
+            p.x = 180 + r * sinf(a);
+            p.y = 180 - r * cosf(a);
+          };
+          lv_obj_t *page = id(clock_analog_page)->obj;
+          if (hands[0] == nullptr) {
+            for (int i = 0; i < 60; i++) {
+              bool hour = i % 5 == 0, major = i % 15 == 0;
+              at(i * 6, major ? 146 : hour ? 152 : 160, tick_pts[i][0]);
+              at(i * 6, 166, tick_pts[i][1]);
+              lv_obj_t *l = lv_line_create(page);
+              lv_line_set_points(l, tick_pts[i], 2);
+              lv_obj_set_style_line_width(l, hour ? 3 : 2, 0);
+              lv_obj_set_style_line_color(l, lv_color_hex(hour ? 0xD9D9D9 : 0x3A3A3A), 0);
+              lv_obj_set_style_line_rounded(l, true, 0);
+              lv_obj_set_pos(l, 0, 0);
+            }
+            const int widths[] = {7, 4, 2};
+            const uint32_t colors[] = {0xE6E6E6, 0xE6E6E6, 0xFFB547};
+            for (int i = 0; i < 3; i++) {
+              hands[i] = lv_line_create(page);
+              lv_obj_set_style_line_width(hands[i], widths[i], 0);
+              lv_obj_set_style_line_color(hands[i], lv_color_hex(colors[i]), 0);
+              lv_obj_set_style_line_rounded(hands[i], true, 0);
+              lv_obj_set_pos(hands[i], 0, 0);
+            }
+            // Centre cap over the hands.
+            lv_obj_t *cap = lv_obj_create(page);
+            lv_obj_set_size(cap, 12, 12);
+            lv_obj_set_style_radius(cap, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(cap, lv_color_hex(0xFFB547), 0);
+            lv_obj_set_style_border_width(cap, 4, 0);
+            lv_obj_set_style_border_color(cap, lv_color_hex(0xFFB547), 0);
+            lv_obj_set_style_pad_all(cap, 0, 0);
+            lv_obj_align(cap, LV_ALIGN_CENTER, 0, 0);
+            lv_obj_remove_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
+          }
+          float hdeg = (t.hour % 12) * 30 + t.minute * 0.5f;
+          float mdeg = t.minute * 6 + t.second * 0.1f;
+          float sdeg = t.second * 6;
+          at(hdeg + 180, 0, hand_pts[0][0]); at(hdeg, 84, hand_pts[0][1]);
+          at(mdeg + 180, 0, hand_pts[1][0]); at(mdeg, 128, hand_pts[1][1]);
+          at(sdeg + 180, 22, hand_pts[2][0]); at(sdeg, 140, hand_pts[2][1]);
+          for (int i = 0; i < 3; i++) lv_line_set_points(hands[i], hand_pts[i], 2);
+  # Redraw the settings rows; the chosen row has an amber outline.
   - id: refresh_settings
     then:
       - lambda: |-
           char buf[64];
           float b = id(backlight).remote_values.is_on()
                         ? id(backlight).remote_values.get_brightness() : 0.0f;
-          snprintf(buf, sizeof(buf), "Brightness  %d%%", (int) roundf(b * 100));
-          lv_label_set_text(id(row_brightness), buf);
-          snprintf(buf, sizeof(buf), "Click on turn  %s",
-                   id(detent_click) ? "On" : "Off");
-          lv_label_set_text(id(row_click), buf);
+          int bp = (int) roundf(b * 100);
+          snprintf(buf, sizeof(buf), "%d%%", bp);
+          lv_label_set_text(id(brightness_val), buf);
+          lv_bar_set_value(id(brightness_bar), bp, LV_ANIM_OFF);
+          if (id(detent_click)) lv_obj_add_state(id(click_switch), LV_STATE_CHECKED);
+          else lv_obj_remove_state(id(click_switch), LV_STATE_CHECKED);
+          lv_label_set_text(id(clock_val), id(clock_analog) ? "Analog" : "Digital");
           float rssi = id(wifi_rssi).state;
-          snprintf(buf, sizeof(buf), "Wi-Fi  %s  %s",
-                   std::isnan(rssi) ? "--" : (std::to_string((int) rssi) + " dBm").c_str(),
-                   id(ip_addr).state.c_str());
-          lv_label_set_text(id(row_wifi), buf);
+          if (std::isnan(rssi)) snprintf(buf, sizeof(buf), "--");
+          else snprintf(buf, sizeof(buf), "%s \u00B7 %d dBm",
+                        rssi > -67 ? "Good" : rssi > -75 ? "Fair" : "Weak", (int) rssi);
+          lv_label_set_text(id(wifi_val), buf);
           float v = id(battery_voltage).state;
           // Battery level from the system voltage (see the development plan).
           static const float pts[][2] = {{3.30f, 0}, {3.50f, 5}, {3.65f, 15},
@@ -346,18 +493,18 @@ script:
               }
             }
           }
-          if (std::isnan(v)) snprintf(buf, sizeof(buf), "Battery  --");
-          else if (v > 4.35f) snprintf(buf, sizeof(buf), "Battery  charging");
-          else snprintf(buf, sizeof(buf), "Battery  %d%%  %.2f V", pct, v);
-          lv_label_set_text(id(row_battery), buf);
+          if (std::isnan(v)) snprintf(buf, sizeof(buf), "--");
+          else if (v > 4.35f) snprintf(buf, sizeof(buf), "Charging");
+          else snprintf(buf, sizeof(buf), "%d%%", pct);
+          lv_label_set_text(id(battery_val), buf);
           int up = (int) id(uptime_s).state;
-          snprintf(buf, sizeof(buf), "Version %s  up %dh %02dm",
+          snprintf(buf, sizeof(buf), "%s \u00B7 up %dh %02dm",
                    ESPHOME_PROJECT_VERSION, up / 3600, (up / 60) % 60);
-          lv_label_set_text(id(row_about), buf);
-          lv_obj_t *rows[] = {id(row_brightness), id(row_click)};
-          for (int i = 0; i < 2; i++)
-            lv_obj_set_style_text_color(
-                rows[i], lv_color_hex(i == id(settings_row) ? 0xFFC000 : 0xFFFFFF), 0);
+          lv_label_set_text(id(version_val), buf);
+          lv_obj_t *rows[] = {id(set_row0), id(set_row1), id(set_row2)};
+          for (int i = 0; i < 3; i++)
+            lv_obj_set_style_border_color(
+                rows[i], lv_color_hex(i == id(settings_row) ? 0xFFB547 : 0x161616), 0);
   # One dial click. What it does depends on the screen.
   - id: dial_step
     mode: queued
@@ -370,6 +517,11 @@ script:
           if (id(screen_off)) {
             // The first click after the screen was off only wakes it.
             id(wake_screen)->execute();
+            return;
+          }
+          if (id(ui_mode) == 3) {
+            // A click on the clock only brings the main screen back.
+            id(close_menu)->execute();
             return;
           }
           switch (id(ui_mode)) {
@@ -397,6 +549,8 @@ script:
               } else if (id(settings_row) == 1) {
                 id(detent_click) = !id(detent_click);
                 if (id(detent_click)) id(haptic_play)->execute(false, 1);
+              } else if (id(settings_row) == 2) {
+                id(clock_analog) = !id(clock_analog);
               }
               id(refresh_settings)->execute();
               break;
@@ -444,7 +598,7 @@ image:
     url: ${ha_url}/
     format: JPEG
     type: RGB565
-    resize: 150x150
+    resize: 172x172
     update_interval: never
     on_download_finished:
       - lvgl.image.update:
@@ -484,9 +638,10 @@ touchscreen:
           id(touch_start_ms) = millis();
           id(touch_x0) = id(touch_x) = touch.x;
           id(touch_y0) = id(touch_y) = touch.y;
-          // The first touch after the screen was off only wakes it.
-          id(touch_swallowed) = id(screen_off);
+          // The first touch on a dark screen or on the clock only wakes it.
+          id(touch_swallowed) = id(screen_off) || id(ui_mode) == 3;
           if (id(screen_off)) id(wake_screen)->execute();
+          if (id(ui_mode) == 3) id(close_menu)->execute();
     on_update:
       - lambda: |-
           if (!touches.empty()) {
@@ -498,6 +653,8 @@ touchscreen:
           if (!id(touch_down)) return;
           id(touch_down) = false;
           id(last_input_ms) = millis();
+          // A short hold leaves "Hold..." up; clear it.
+          if (!id(long_fired)) lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
           if (id(touch_swallowed) || id(long_fired)) return;
           int dx = id(touch_x) - id(touch_x0);
           int dy = id(touch_y) - id(touch_y0);
@@ -518,9 +675,11 @@ touchscreen:
           if (id(ui_mode) == 2) {  // settings
             if (up) { id(close_menu)->execute(); return; }
             if (tap) {
-              // The two rows sit at y = 130 and 170 on the screen.
-              if (id(touch_y0) >= 110 && id(touch_y0) < 150) id(settings_row) = 0;
-              else if (id(touch_y0) >= 150 && id(touch_y0) < 190) id(settings_row) = 1;
+              // Rows: y 70-118, 124-172 and 178-226 on the screen.
+              int y = id(touch_y0);
+              if (y >= 64 && y < 121) id(settings_row) = 0;
+              else if (y >= 121 && y < 175) id(settings_row) = 1;
+              else if (y >= 175 && y < 232) id(settings_row) = 2;
               id(refresh_settings)->execute();
             }
             return;
@@ -538,7 +697,7 @@ touchscreen:
             return;
           }
           // Taps on the left and right edges skip tracks.
-          bool middle_band = id(touch_y0) > 110 && id(touch_y0) < 250;
+          bool middle_band = id(touch_y0) > 90 && id(touch_y0) < 240;
           if (middle_band && id(touch_x0) < 90) {
             id(send_action)->execute("previous_track");
             return;
@@ -619,11 +778,12 @@ interval:
           uint32_t held = millis() - id(touch_start_ms);
           if (held >= 250 && held < 600) {
             lv_label_set_text(id(toast_label), "Hold...");
+            lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
             return;
           }
           if (held < 600) return;
           id(long_fired) = true;
-          lv_label_set_text(id(toast_label), "");
+          lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
           id(haptic_play)->execute(true, 1);
           id(send_action)->execute("long_press");
   # Menus close, and the screen turns off, when nothing is touched.
@@ -632,12 +792,18 @@ interval:
       - lambda: |-
           if (id(screen_off) || id(touch_down)) return;
           uint32_t idle = millis() - id(last_input_ms);
-          if (id(ui_mode) != 0 && idle > ${menu_timeout} * 1000UL) {
+          uint32_t clock_after =
+              (id(playing_g) ? ${clock_timeout} : ${clock_idle_timeout}) * 1000UL;
+          if ((id(ui_mode) == 1 || id(ui_mode) == 2) && idle > ${menu_timeout} * 1000UL) {
             id(close_menu)->execute();
-          } else if (id(ui_mode) == 0 && idle > ${screen_timeout} * 1000UL) {
+          } else if (idle > ${screen_timeout} * 1000UL) {
             id(sleep_screen)->execute();
+          } else if (id(ui_mode) == 0 && idle > clock_after) {
+            id(open_clock)->execute();
           } else if (id(ui_mode) == 2) {
             id(refresh_settings)->execute();
+          } else if (id(ui_mode) == 3) {
+            id(update_clock)->execute();
           }
 
 sensor:
@@ -665,227 +831,435 @@ text_sensor:
       id: ip_addr
       name: IP address
 
+# Inter for all text; Montserrat (built in) only for the symbols.
+font:
+  - file: "gfonts://Inter@600"
+    id: inter_12b
+    size: 12
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@400"
+    id: inter_14
+    size: 14
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@400"
+    id: inter_16
+    size: 16
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@600"
+    id: inter_17b
+    size: 17
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@400"
+    id: inter_18
+    size: 18
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@600"
+    id: inter_26b
+    size: 26
+    glyphs: "0123456789-"
+  - file: "gfonts://Inter@300"
+    id: inter_88l
+    size: 88
+    glyphs: "0123456789:-"
+
 lvgl:
   displays: [knob_display]
-  # Long titles scroll on one line rather than wrapping into the next.
   touchscreens: [knob_touch]
   buffer_size: 25%
   style_definitions:
-    - id: row_style
+    - id: eyebrow
+      text_font: inter_12b
+      text_color: 0xA3A3A3
+      text_letter_space: 1
+    - id: dot_style
+      width: 5
+      height: 5
+      radius: 3
+      bg_color: 0x4A4A4A
+      bg_opa: COVER
+      border_width: 0
+      pad_all: 0
+    - id: row_box
+      width: 260
+      height: 48
+      radius: 24
+      bg_color: 0x161616
+      bg_opa: COVER
+      border_width: 2
+      border_color: 0x161616
+      pad_all: 0
+    - id: row_label
+      text_font: inter_16
       text_color: 0xFFFFFF
-      text_font: montserrat_20
+    - id: info_key
+      text_font: inter_14
+      text_color: 0x8A8A8A
+    - id: info_val
+      text_font: inter_14
+      text_color: 0xFFFFFF
   pages:
     - id: main_page
       bg_color: 0x000000
       widgets:
-        # Volume, around the edge, open at the bottom.
+        # Volume, around the edge, open at the bottom, with a white thumb.
         - arc:
             id: vol_arc
             align: CENTER
-            width: 344
-            height: 344
+            width: 346
+            height: 346
             start_angle: 135
             end_angle: 45
             min_value: 0
             max_value: 100
             value: 0
-            arc_width: 10
-            arc_color: 0x303030
+            arc_width: 6
+            arc_color: 0x1C1C1C
+            arc_rounded: true
             indicator:
-              arc_color: 0xFFC000
-              arc_width: 10
+              arc_color: 0xFFB547
+              arc_width: 6
+              arc_rounded: true
             knob:
-              bg_opa: TRANSP
+              bg_color: 0xFFFFFF
+              bg_opa: COVER
+              pad_all: 4
             clickable: false
-        # A hint that settings pull down from the top.
-        - label:
-            align: TOP_MID
-            y: 20
-            text_color: 0x505050
-            text_font: montserrat_14
-            text: ""
         - label:
             id: target_label
-            align: CENTER
-            y: -122
+            align: TOP_MID
+            y: 40
             width: 220
             long_mode: SCROLL_CIRCULAR
             text_align: CENTER
-            text_color: 0xFFFFFF
-            text_font: montserrat_20
-            text: "Volume Knob"
-        - label:
-            id: position_label
-            align: CENTER
-            y: -100
-            text_color: 0x808080
-            text_font: montserrat_14
-            text: ""
+            styles: eyebrow
+            text: "VOLUME KNOB"
+        # One dot per speaker.
+        - obj:
+            align: TOP_MID
+            y: 62
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              pad_column: 6
+              flex_flow: ROW
+            widgets:
+              - obj: {id: dot_0, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_1, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_2, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_3, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_4, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_5, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_6, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: dot_7, styles: dot_style, hidden: true, clickable: false}
         # Album art, with a music note while there is none.
         - obj:
             id: art_placeholder
             align: CENTER
-            y: -10
-            width: 150
-            height: 150
-            radius: 12
-            bg_color: 0x202020
+            y: -20
+            width: 172
+            height: 172
+            radius: 14
+            bg_color: 0x1A1A1A
             border_width: 0
             clickable: false
             scrollable: false
             widgets:
               - label:
                   align: CENTER
-                  text_color: 0x606060
+                  text_color: 0x4A4A4A
                   text_font: montserrat_48
                   text: ""
         - image:
             id: art_img
             align: CENTER
-            y: -10
+            y: -20
             src: album_art
-            radius: 12
+            radius: 14
             clip_corner: true
             hidden: true
             clickable: false
-        - label:
-            id: paused_icon
+        # Paused: the art dims under a play symbol.
+        - obj:
+            id: paused_overlay
             align: CENTER
-            y: -10
-            text_color: 0xFFFFFF
-            text_font: montserrat_48
-            text: ""
+            y: -20
+            width: 172
+            height: 172
+            radius: 14
+            bg_color: 0x000000
+            bg_opa: 55%
+            border_width: 0
             hidden: true
+            clickable: false
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  text_color: 0xFFFFFF
+                  text_font: montserrat_48
+                  text: ""
         - label:
             align: LEFT_MID
-            x: 26
-            y: -10
-            text_color: 0x909090
-            text_font: montserrat_24
+            x: 36
+            y: -20
+            text_color: 0x5C5C5C
+            text_font: montserrat_20
             text: ""
         - label:
             align: RIGHT_MID
-            x: -26
-            y: -10
-            text_color: 0x909090
-            text_font: montserrat_24
+            x: -36
+            y: -20
+            text_color: 0x5C5C5C
+            text_font: montserrat_20
             text: ""
         - label:
             id: title_label
-            align: CENTER
-            y: 84
-            width: 230
+            align: TOP_MID
+            y: 258
+            width: 220
             long_mode: SCROLL_CIRCULAR
             text_align: CENTER
             text_color: 0xFFFFFF
-            text_font: montserrat_16
+            text_font: inter_17b
             text: ""
         - label:
             id: artist_label
-            align: CENTER
-            y: 105
+            align: TOP_MID
+            y: 283
             width: 200
             long_mode: SCROLL_CIRCULAR
             text_align: CENTER
-            text_color: 0x909090
-            text_font: montserrat_14
+            text_color: 0xA3A3A3
+            text_font: inter_14
             text: ""
-        - label:
-            id: volume_label
-            align: CENTER
-            y: 132
-            text_color: 0xFFC000
-            text_font: montserrat_24
-            text: "--"
+        # Volume number, with a smaller grey "%".
+        - obj:
+            align: TOP_MID
+            y: 303
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              pad_column: 2
+              flex_flow: ROW
+              flex_align_cross: END
+            widgets:
+              - label:
+                  id: volume_label
+                  text_color: 0xFFB547
+                  text_font: inter_26b
+                  text: "--"
+              - label:
+                  id: pct_label
+                  text_color: 0xA3A3A3
+                  text_font: inter_14
+                  pad_bottom: 4
+                  text: "%"
+                  hidden: true
         - label:
             id: toast_label
             align: CENTER
-            y: 158
-            text_color: 0x2080FF
-            text_font: montserrat_14
+            y: 50
+            text_color: 0xFFFFFF
+            text_font: inter_14
+            bg_color: 0x262626
+            bg_opa: COVER
+            radius: 14
+            pad_left: 12
+            pad_right: 12
+            pad_top: 5
+            pad_bottom: 5
             text: ""
+            hidden: true
 
     - id: list_page
       bg_color: 0x000000
       widgets:
         - label:
-            align: CENTER
-            y: -125
-            text_color: 0xFFC000
-            text_font: montserrat_20
-            text: "Speakers"
+            align: TOP_MID
+            y: 52
+            styles: eyebrow
+            text: "SPEAKERS"
         - roller:
             id: target_roller
             align: CENTER
-            width: 270
-            visible_row_count: 5
+            y: -4
+            width: 260
+            visible_row_count: 3
             options: ["No speakers yet"]
-            text_font: montserrat_20
-            text_color: 0x909090
+            text_font: inter_18
+            text_color: 0x8A8A8A
+            text_line_space: 24
             bg_color: 0x000000
             border_width: 0
             clickable: false
             selected:
-              bg_color: 0x303030
+              bg_color: 0x1F1F1F
               text_color: 0xFFFFFF
         - label:
-            align: CENTER
-            y: 125
-            text_color: 0x707070
-            text_font: montserrat_14
-            text: "Turn to choose, tap to pick"
+            align: TOP_MID
+            y: 290
+            text_color: 0x8A8A8A
+            text_font: inter_14
+            text: "Turn to choose · tap to pick"
 
     - id: settings_page
       bg_color: 0x000000
       widgets:
         - label:
-            align: CENTER
-            y: -125
-            text_color: 0xFFC000
-            text_font: montserrat_20
-            text: "Settings"
+            align: TOP_MID
+            y: 44
+            styles: eyebrow
+            text: "SETTINGS"
+        - obj:
+            id: set_row0
+            align: TOP_MID
+            y: 70
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Brightness"
+              - bar:
+                  id: brightness_bar
+                  align: RIGHT_MID
+                  x: -62
+                  width: 54
+                  height: 4
+                  min_value: 0
+                  max_value: 100
+                  value: 70
+                  bg_color: 0x333333
+                  radius: 2
+                  indicator:
+                    bg_color: 0xFFB547
+                    radius: 2
+              - label:
+                  id: brightness_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
+        - obj:
+            id: set_row1
+            align: TOP_MID
+            y: 124
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Click on turn"
+              - switch:
+                  id: click_switch
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - obj:
+            id: set_row2
+            align: TOP_MID
+            y: 178
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Clock face"
+              - label:
+                  id: clock_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
+        - label: {align: TOP_LEFT, x: 74, y: 238, styles: info_key, text: "Wi-Fi"}
+        - label: {id: wifi_val, align: TOP_RIGHT, x: -74, y: 238, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 74, y: 262, styles: info_key, text: "Battery"}
+        - label: {id: battery_val, align: TOP_RIGHT, x: -74, y: 262, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 74, y: 286, styles: info_key, text: "Version"}
+        - label: {id: version_val, align: TOP_RIGHT, x: -74, y: 286, styles: info_val, text: ""}
+
+    # Idle clocks. The analog face's ticks and hands are drawn in code
+    # (update_clock).
+    - id: clock_digital_page
+      bg_color: 0x000000
+      widgets:
         - label:
+            id: clock_time
             align: CENTER
-            y: -95
-            text_color: 0x707070
-            text_font: montserrat_14
-            text: "Tap a row, turn to change"
+            y: -20
+            text_color: 0xD9D9D9
+            text_font: inter_88l
+            text: "--:--"
         - label:
-            id: row_brightness
+            id: clock_date
             align: CENTER
-            y: -50
-            styles: row_style
-            text: "Brightness"
+            y: 38
+            text_color: 0x8A8A8A
+            text_font: inter_16
+            text: ""
         - label:
-            id: row_click
+            id: clock_status_d
             align: CENTER
-            y: -10
-            styles: row_style
-            text: "Click on turn"
+            y: 78
+            width: 240
+            long_mode: SCROLL_CIRCULAR
+            text_align: CENTER
+            styles: eyebrow
+            text_color: 0x6E6E6E
+            text: ""
+    - id: clock_analog_page
+      bg_color: 0x000000
+      widgets:
+        # Not drawn: it only makes ESPHome build LVGL's line widget, which
+        # update_clock uses for the ticks and hands.
+        - line:
+            points: [[0, 0], [1, 1]]
+            hidden: true
         - label:
-            id: row_wifi
+            id: clock_date_a
             align: CENTER
-            y: 35
-            text_color: 0x909090
-            text_font: montserrat_16
-            text: "Wi-Fi"
+            y: -61
+            styles: eyebrow
+            text_color: 0x8A8A8A
+            text: ""
         - label:
-            id: row_battery
+            id: clock_status_a
             align: CENTER
-            y: 65
-            text_color: 0x909090
-            text_font: montserrat_16
-            text: "Battery"
-        - label:
-            id: row_about
-            align: CENTER
-            y: 95
-            text_color: 0x909090
-            text_font: montserrat_16
-            text: "Version"
-        - label:
-            align: BOTTOM_MID
-            y: -22
-            text_color: 0x505050
-            text_font: montserrat_14
-            text: ""
+            y: 63
+            width: 200
+            long_mode: SCROLL_CIRCULAR
+            text_align: CENTER
+            styles: eyebrow
+            text_color: 0x6E6E6E
+            text: ""

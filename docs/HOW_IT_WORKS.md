@@ -175,6 +175,7 @@ how each stage was tested.
 | Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
 | Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP branch `test/knob-combined` |
 | Network | The knob must reach Home Assistant over HTTP for album art | |
+| Building firmware | About 2 GB of free memory; a computer, or a Home Assistant with 4 GB+ RAM | A Mac. A 2 GB Raspberry Pi CM4 running Home Assistant ran out of memory |
 
 ## Limits
 
@@ -211,4 +212,5 @@ Known limits, roughly in order of how much you'd notice them:
 | Album art never shows | Set `ha_url` to your Home Assistant's IP address and rebuild. |
 | "Not connected" | The knob isn't connected to Home Assistant: check the ESPHome integration, and Wi-Fi signal under Settings → About. |
 | Screen stays dark after a restart | Firmware 0.7.1 and later always start lit. Touch or turn to wake. |
+| ESPHome Builder install fails right after "Downloading ESP-IDF" | Home Assistant ran out of memory (check **Settings → System → Logs → Host** for "Out of memory"). Build on a computer instead, or stop large add-ons first. |
 | Turning does nothing | Check the automation is on and its **Knob** is this device. |

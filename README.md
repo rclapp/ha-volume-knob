@@ -71,7 +71,15 @@ See [How it works](docs/HOW_IT_WORKS.md) for the details, and its
 
 ### 2. Adopt it (recommended)
 
-In the **ESPHome Builder** add-on, the knob shows up with **Adopt**. Adopting
+> [!NOTE]
+> Building firmware needs a lot of memory. On a Home Assistant with 2 GB
+> of RAM (a Raspberry Pi 4 or Home Assistant Yellow with a 2 GB module,
+> especially with other add-ons running), the build gets killed for lack
+> of memory, and can take other add-ons down with it. There, build on a
+> computer instead: see [Firmware](esphome/README.md#build-it-yourself).
+
+In the **ESPHome Builder** add-on, the knob shows up with **Take control**
+(older versions say **Adopt**). Adopting
 it creates your own config that pulls this project's firmware and adds an
 encryption key and update password unique to your knob. Install once from
 there; after that, only your Home Assistant can talk to it or update it.

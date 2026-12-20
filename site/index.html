@@ -76,9 +76,9 @@
   <div>
     <div class="eyebrow">Home Assistant · ESPHome · December 2026</div>
     <h1>A $49 volume knob for my WiiM and Alexa speakers</h1>
-    <p class="dek">How a round-screen ESP32-S3 knob from AliExpress became a
-    proper volume remote, with album art, clocks and a color ring, built with
-    Home Assistant and Claude Code. It's open source.</p>
+    <p class="dek">I turned a little round-screen knob from AliExpress into a
+    volume remote for the whole house, using Home Assistant and Claude Code.
+    It shows album art, has a couple of clocks, and it's all open source.</p>
     <div class="byline">Ryan Clapp · built with Claude Code</div>
   </div>
   <!-- An illustration of the knob's main screen. -->
@@ -107,38 +107,41 @@
 
 <main>
 
-<h2>The itch</h2>
-<p>My house has a mix of speakers: WiiM streamers driving proper amps, Echo
-speakers, and Alexa speaker groups that tie some of them together. Changing
-the volume meant finding my phone, unlocking it, and picking the right app
-for whichever speaker was playing. I wanted a knob on the coffee table: turn
-it, and the music gets louder.</p>
+<h2>Why I wanted one</h2>
+<p>We've got a bit of everything in our house. There are WiiM streamers
+hooked up to real amps, a few Echos, and some Alexa speaker groups that tie
+it all together. Turning the music down meant digging out my phone, unlocking
+it, and then remembering which app runs which speaker. I just wanted a knob
+on the coffee table that I could reach over and turn.</p>
 
-<p>Commercial knobs exist, but they each work with one brand. Home Assistant
-already talks to all of my speakers, so the knob only needed to talk to Home
-Assistant. I built and tested it with WiiM and Alexa (Echo) speakers, but
-Alexa isn't required: it controls Home Assistant media players, so any
-speaker Home Assistant can set the volume of should work.</p>
+<p>You can buy volume knobs, but every one I found only works with one
+brand. Home Assistant already talks to all of my speakers, so if the knob
+could talk to Home Assistant I'd be done. I've only tested it with my WiiM
+and Echo speakers, but you don't need Alexa. The knob controls Home
+Assistant media players, so if Home Assistant can change a speaker's volume,
+the knob should be able to as well.</p>
 
 <h2>The hardware</h2>
-<p>I ordered a <strong>GUITION JC3636K518C-I-YR1</strong> from AliExpress,
-listed as a "1.85-inch knob screen ESP32-S3 development board", for about
-<strong>$49 delivered</strong>. It's the same board Waveshare sells as the
-ESP32-S3-Knob-Touch-LCD-1.8, and it's a lot of hardware for the money:</p>
+<p>The knob is a <strong>GUITION JC3636K518C-I-YR1</strong> from AliExpress.
+The listing calls it a "1.85-inch knob screen ESP32-S3 development board,"
+and it cost me about <strong>$49 shipped</strong>. Waveshare sells the same
+board as the ESP32-S3-Knob-Touch-LCD-1.8. For under fifty bucks you get a
+surprising amount:</p>
 
 <table>
   <tr><th>Part</th><th>What it is</th></tr>
   <tr><td>Brain</td><td>ESP32-S3 with 8 MB PSRAM and 16 MB flash, Wi-Fi</td></tr>
   <tr><td>Screen</td><td>Round 360 × 360 touch display under the dial</td></tr>
-  <tr><td>Dial</td><td>30 detents per turn, in a heavy metal case</td></tr>
+  <tr><td>Dial</td><td>30 clicks per turn, in a heavy metal case</td></tr>
   <tr><td>Feel</td><td>A DRV2605 haptic motor for clicks and buzzes</td></tr>
-  <tr><td>Power</td><td>A built-in battery, USB-C charging, a side power switch</td></tr>
+  <tr><td>Power</td><td>Built-in battery, USB-C charging, a power switch on the side</td></tr>
 </table>
 
-<h2>The design: a simple knob, a smart Home Assistant</h2>
-<p>The most important decision came first: <strong>the knob knows nothing
-about speakers.</strong> It reports what your hand does, and draws what it's
-told to draw. All the speaker logic lives in a Home Assistant blueprint.</p>
+<h2>Keeping the knob dumb</h2>
+<p>Early on I decided the knob shouldn't know anything about speakers. It
+tells Home Assistant what my hand did and shows whatever Home Assistant
+sends back. All the actual speaker logic lives in a Home Assistant
+blueprint.</p>
 
 <div class="flow" aria-label="The knob sends events to a Home Assistant blueprint, which controls the speakers and sends status back to the knob">
   <div class="box"><b>Knob</b><span>ESPHome firmware: dial, touch, screen</span></div>
@@ -148,89 +151,95 @@ told to draw. All the speaker logic lives in a Home Assistant blueprint.</p>
   <div class="box"><b>Speakers</b><span>WiiM, Echo, Alexa groups, Spotify…</span></div>
 </div>
 
-<p>The knob fires one event per gesture: <code>rotate</code> with a number of
-clicks, <code>press</code>, <code>next_track</code>, <code>long_press</code>
-and so on. The blueprint changes the speakers, then calls back to the knob
-with what to show: the speaker's name, its volume, the song and the album art.
-That means a new kind of speaker never needs a firmware update, and the
-blueprint can be tested on Home Assistant's own engine, which it is: 24 tests
-run on every change.</p>
+<p>Every gesture on the knob sends Home Assistant an event, like
+<code>rotate</code> with how many clicks, or <code>press</code>, or
+<code>next_track</code>. The blueprint changes the speakers and then tells
+the knob what to put on the screen (speaker name, volume, song, album art).
+The nice part is that supporting a new kind of speaker never means
+reflashing the knob. It also means the blueprint can be tested on Home
+Assistant's own engine, and there are 24 tests that run on every change.</p>
 
 <h2>How it came together</h2>
-<p>I built it in stages, each ending with something to try on the knob.</p>
+<p>I did it in stages so I'd always have something working to play with.</p>
 
 <ul class="stages">
-  <li><b>Stage 0, first look.</b> Charge it, poke at the factory firmware,
-  check which chip the computer sees. (Surprise: there are two. Flipping the
-  USB-C plug switches between them.)</li>
-  <li><b>Stage 1, hardware check.</b> A test firmware that shows every input
-  on screen. It found that the dial isn't a normal rotary encoder: each click
-  is a single pulse on one of two pins. And that Wi-Fi through a metal case is
-  weak, around −80 dBm a room from the router.</li>
-  <li><b>Stage 2, controls.</b> Every gesture working through Home
-  Assistant, with a plain text screen. The WiiM followed each click within
-  30 ms. The Echos took about five seconds to report their new volume.</li>
-  <li><b>Stage 3, the real screen.</b> A volume arc, album art, scrolling
-  titles, a speaker list, a settings screen, analog and digital idle clocks,
-  and a touch color ring to change the accent color.</li>
+  <li><b>Getting to know it.</b> I charged it, poked around the factory
+  firmware, and plugged it into my Mac. Turns out there are two chips in
+  there, and which one your computer sees depends on which way you plug in
+  the USB-C cable. That one took a minute to figure out.</li>
+  <li><b>Hardware check.</b> I flashed a test firmware that just printed
+  every input to the screen. The dial isn't a normal rotary encoder. Each
+  click is a single pulse on one of two pins. I also found out Wi-Fi through
+  a metal case is pretty bad: about −80 dBm one room away from the router.</li>
+  <li><b>Making it do things.</b> Next I got every gesture working through
+  Home Assistant, with just plain text on the screen. The WiiM kept up with
+  every click, within about 30 ms. The Echos took around five seconds to
+  report their new volume.</li>
+  <li><b>The real screen.</b> Last came the part you see in the photos: a
+  volume arc, album art, titles that scroll, a speaker list, settings,
+  analog and digital clocks for when it's idle, and a color ring you can
+  touch to change the accent color.</li>
 </ul>
 
-<h3>Things I learned</h3>
+<h3>What I learned along the way</h3>
 <ul>
-  <li><strong>Never replay a backlog of clicks.</strong> An Echo group can take
-  a second per volume change. If the knob sends every click, the volume keeps
-  climbing long after you stop. Instead the knob adds clicks up and sends one
-  turn every 200 ms, and the blueprint drops turns that arrive while the
-  speakers are still catching up.</li>
-  <li><strong>Keep group balance.</strong> Setting a group's volume puts every
-  speaker at one level. Stepping each speaker by the same amount keeps the
-  porch quieter than the living room.</li>
-  <li><strong>The first touch should only wake the screen.</strong> Otherwise
-  reaching for a dark knob pauses your music.</li>
-  <li><strong>Fonts need anti-aliasing switched on.</strong> ESPHome draws
-  fonts with hard 1-bit edges unless you ask for <code>bpp: 4</code>. The
-  difference is night and day.</li>
-  <li><strong>Album art just works</strong> through Home Assistant's media
-  proxy: the knob downloads the JPEG and scales it to 172 px.</li>
-  <li><strong>The Echo lag wasn't the knob's fault.</strong> Alexa Media
-  Player waited for Amazon to confirm before showing a new volume. I sent
-  three changes upstream: group members, idle Echo volumes, and showing a new
-  volume at once.</li>
+  <li>Don't send every click. An Echo group can take a full second per
+  volume change, so if you send all of them the volume keeps climbing after
+  you've let go. Now the knob adds up clicks and sends them every 200 ms,
+  and the blueprint skips turns that come in while the speakers are still
+  catching up.</li>
+  <li>Setting a group's volume puts every speaker at the same level, which
+  isn't what I want. Moving each speaker by the same amount keeps the porch
+  quieter than the living room, the way I had it.</li>
+  <li>The first touch on a sleeping screen should only wake it up.
+  Otherwise you reach for the knob in the dark and pause the music.</li>
+  <li>ESPHome fonts look jagged until you set <code>bpp: 4</code> to turn
+  on anti-aliasing. Once you do, they look great.</li>
+  <li>Album art was easier than I expected. Home Assistant has a media
+  proxy, so the knob just downloads the JPEG from Home Assistant and
+  shrinks it to 172 px.</li>
+  <li>The Echo lag wasn't the knob. The Alexa Media Player integration
+  waited for Amazon to confirm a volume change before showing it. I sent
+  three fixes upstream: one shows a new volume right away, and the other two
+  handle Alexa group members and idle Echos.</li>
 </ul>
 
-<h2>Working with Claude Code</h2>
-<p>I built this with Claude Code, Anthropic's coding agent. We wrote and
-tested the blueprint while the knob was in the mail, and once it arrived,
-the firmware went from first boot to album art and clocks in a single long
-session. The split worked well: I held the knob, tried things
-and sent photos of the screen; Claude wrote the firmware, the blueprint and
-the tests, built the firmware on my Mac and flashed it to the knob over
-Wi-Fi in about 20 seconds a time.</p>
+<h2>Building it with Claude Code</h2>
+<p>I built this with Claude Code, Anthropic's AI coding tool. We had the
+blueprint written and tested before the knob even showed up. After it
+arrived, the firmware went from first boot to album art and clocks in one
+long session. I held the knob, tried things and sent it photos of the
+screen. Claude wrote the firmware, the blueprint and the tests, built the
+firmware on my Mac and pushed it to the knob over Wi-Fi. Each new build was
+on the knob in about 20 seconds.</p>
 
-<p>A few moments that stood out:</p>
+<p>A few things I appreciated:</p>
 <ul>
-  <li>When the knob didn't respond, Claude read the automation traces straight
-  from Home Assistant and found the cause, rather than guessing.</li>
-  <li>For the redesign, it mocked up every screen on a design canvas first,
-  one typeface (Inter), one accent color, a thinner arc, bigger art, so we
-  could agree on the look before any firmware changed.</li>
-  <li>When the screen stayed dark after the battery ran flat, it traced the
-  cause to the backlight restoring its "off" state while the firmware thought
-  the screen was awake, and fixed it in a few lines.</li>
-  <li>Before sharing, it ran a code and security review, and the findings were
-  real. A blueprint queue could drop knob turns during playback, and anyone on
-  the network (or near the knob's setup hotspot) could have flashed new
-  firmware. Both are fixed (the hotspot one fully only after testing caught
-  a second upload path, in 0.9.1), and the firmware's touch, battery and color logic
-  now has its own unit tests.</li>
+  <li>When the knob stopped responding, it pulled the automation traces out
+  of Home Assistant and found the problem instead of guessing.</li>
+  <li>Before we redesigned the screens, it mocked them all up first, so I
+  could pick the look (one font, one accent color, a thinner arc, bigger
+  album art) before any firmware changed.</li>
+  <li>After the battery died, the screen stayed dark when it came back on.
+  It tracked that down to the backlight remembering it was "off" while the
+  rest of the firmware thought the screen was awake. That was a few-line
+  fix.</li>
+  <li>Before I shared this, I had it do a code and security review, and it
+  found real problems. Knob turns could get dropped while music was
+  playing. Worse, anyone on my network, or anyone close enough to the
+  knob's setup hotspot, could have flashed their own firmware onto it.
+  Both are fixed now. The hotspot one took two tries: testing 0.9 turned up
+  a second way in, and 0.9.1 closed it. The touch, battery and color code
+  also has its own unit tests now.</li>
 </ul>
 
 <h2>Try it</h2>
 <ol>
-  <li>Back up the factory firmware (<a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">two minutes</a>).</li>
-  <li>Plug the knob into this computer with USB-C and click <b>Install</b>
-  (Chrome or Edge on a computer). It asks for your Wi-Fi at the end.</li>
-  <li>Home Assistant finds the knob: click <b>Add</b>, then import the
+  <li>Back up the factory firmware first. It only takes
+  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">a couple of minutes</a>.</li>
+  <li>Plug the knob into your computer with USB-C and click <b>Install</b>
+  below (you'll need Chrome or Edge). It asks for your Wi-Fi at the end.</li>
+  <li>Home Assistant will find the knob. Click <b>Add</b>, then import the
   <a href="https://github.com/rclapp/ha-volume-knob#install">blueprint</a>.</li>
 </ol>
 <p class="install">
@@ -240,24 +249,28 @@ Wi-Fi in about 20 seconds a time.</p>
     <span slot="not-allowed">Installing needs this page over HTTPS.</span>
   </esp-web-install-button>
 </p>
-<p>New versions show up in Home Assistant as an update for the knob:
-click <b>Install</b> there. No USB, no ESPHome Builder.</p>
+<p>When there's a new version, it shows up in Home Assistant like any other
+update. Click <b>Install</b> there and you're done. No USB cable, no ESPHome
+Builder.</p>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 
 <div class="callout">
-  <p><strong>Is it safe?</strong> The knob has no internet ports and no cloud.
-  Nothing on your network can upload firmware to it: no web page, no upload
-  port. It only installs updates from this project, downloaded over HTTPS,
-  with a checksum. For your own encryption key there's an "extra secure"
-  setup. The <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
-  have the details.</p>
-  <p><strong>Can I go back?</strong> Yes. Back up the factory firmware first;
-  it takes two minutes. The ESP32-S3 can't be bricked by a firmware install.
-  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">The restore guide</a>
-  covers backing up, going back and recovering.</p>
+  <p><strong>Is it safe?</strong> It doesn't open anything to the internet
+  and doesn't use any cloud service. Nothing on your network can push
+  firmware to it either, because there's no web page or upload port. The
+  only updates it'll install are from this project, downloaded over HTTPS
+  and checked before they're installed. If you want your own encryption key
+  on top of that, there's an "extra secure" setup. The
+  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
+  go into the details.</p>
+  <p><strong>Can I go back?</strong> Yes. Back up the factory firmware
+  before you start. Installing firmware can't brick an ESP32-S3, and
+  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">the restore guide</a>
+  walks through backing up, going back, and recovering if something goes
+  wrong.</p>
 </div>
 
-<h2>What it does today</h2>
+<h2>What it does right now</h2>
 <table>
   <tr><th>Do</th><th>And</th></tr>
   <tr><td>Turn</td><td>Volume, keeping a group's balance</td></tr>
@@ -266,17 +279,18 @@ click <b>Install</b> there. No USB, no ESPHome Builder.</p>
   <tr><td>Hold, or swipe sideways</td><td>Next speaker or group</td></tr>
   <tr><td>Swipe up</td><td>Pick from the speaker list</td></tr>
   <tr><td>Swipe down</td><td>Settings: brightness, clicks, clock face, Wi-Fi saver, accent color, About</td></tr>
-  <tr><td>Leave it</td><td>An analog or digital clock, then the screen sleeps</td></tr>
+  <tr><td>Leave it alone</td><td>A clock (analog or digital), then the screen sleeps</td></tr>
 </table>
-<p>It shows whatever is playing: Spotify, Amazon Music on an Echo, or any
-source on a WiiM.</p>
+<p>It shows whatever's playing, whether that's Spotify, Amazon Music on an
+Echo, or anything on a WiiM.</p>
 
 <h2>What's next, and how you can help</h2>
-<p>Battery and power come next: deep sleep, a screen timeout setting,
-brightness that follows the sun. After that, maybe a playback visualizer.</p>
-<p>I'd love to hear from people with other speakers (Sonos, Cast, Music
-Assistant) and other knobs. Bug reports, battery measurements and pull
-requests are all welcome.</p>
+<p>Next up is battery life. I want deep sleep, a setting for how long the
+screen stays on, and brightness that follows the time of day. Maybe a little
+visualizer after that.</p>
+<p>If you have other speakers (Sonos, Cast, Music Assistant) or a different
+knob, I'd really like to hear how it goes. Bug reports, battery numbers and
+pull requests are all welcome.</p>
 
 <div class="cta">
   <a class="btn primary" href="https://github.com/rclapp/ha-volume-knob">Get it on GitHub</a>
@@ -284,10 +298,10 @@ requests are all welcome.</p>
   <a class="btn ghost" href="https://github.com/rclapp/ha-volume-knob/blob/main/CONTRIBUTING.md">Contribute</a>
 </div>
 
-<p style="color:var(--muted);font-size:.9rem">Thanks to Lutz's Rotary Remote
-project on the same knob, whose notes on volume handling, touch and battery
-shaped a lot of this, and to the ESPHome, LVGL and Alexa Media Player
-projects.</p>
+<p style="color:var(--muted);font-size:.9rem">Big thanks to Lutz's Rotary
+Remote project on this same knob. The notes there on volume, touch and battery
+saved me a lot of trial and error. Thanks also to the ESPHome, LVGL and
+Alexa Media Player folks.</p>
 
 </main>
 

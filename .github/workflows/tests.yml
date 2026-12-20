@@ -1,0 +1,46 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Blueprint tests on Home Assistant's automation engine, and the
+      # firmware logic's C++ unit tests (built with the runner's g++).
+      - name: Install test dependencies
+        run: pip install -r requirements-test.txt
+
+      - name: Run tests
+        run: pytest -v
+
+  firmware-config:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        config: [volume-knob, volume-knob-hwcheck]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ESPHome
+        run: pip install esphome==2026.12.1
+
+      - name: Validate config
+        run: esphome config esphome/${{ matrix.config }}.yaml > /dev/null

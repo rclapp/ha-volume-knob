@@ -336,3 +336,20 @@ async def test_follow_source_uses_selected_speaker(hass, calls):
     await hass.async_block_till_done()
     await knob(hass, "next_track")
     assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+async def test_position_ticks_do_not_refresh(hass, calls):
+    """A playing player's position updates don't resend the status."""
+    attrs = dict(hass.states.get("media_player.spotify").attributes)
+    hass.states.async_set("media_player.spotify", "playing", {**attrs, "media_position": 10})
+    await hass.async_block_till_done()
+    calls["status"].clear()
+    hass.states.async_set("media_player.spotify", "playing", {**attrs, "media_position": 15})
+    await hass.async_block_till_done()
+    assert calls["status"] == []
+    hass.states.async_set(
+        "media_player.spotify", "playing", {**attrs, "media_position": 15, "media_title": "Next"}
+    )
+    await hass.async_block_till_done()
+    assert len(calls["status"]) == 1
+    assert calls["status"][0].data["title"] == "Next"

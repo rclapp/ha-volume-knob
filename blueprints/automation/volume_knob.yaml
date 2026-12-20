@@ -1,9 +1,6 @@
 blueprint:
-  name: Rotary volume knob (draft)
+  name: Rotary volume knob
   description: >
-    **DRAFT: not yet tested on the knob hardware.**
-
-
     Turn an ESPHome rotary knob into a volume remote for your speakers and
     speaker groups. Turning the knob steps the volume of the selected speaker.
     For a speaker group, each speaker is stepped separately, so the balance
@@ -147,6 +144,27 @@ triggers:
 conditions:
   - condition: template
     value_template: "{{ targets | count > 0 }}"
+  # A playing player updates its position every few seconds. Skip those
+  # refreshes: they would only resend the same status, and could fill the
+  # short queue and push out a turn of the knob.
+  - condition: template
+    value_template: >-
+      {% if trigger.id != 'refresh' or trigger.from_state is none
+            or trigger.to_state is none
+            or trigger.from_state.state != trigger.to_state.state %}
+        true
+      {% else %}
+        {% set skip = ['media_position', 'media_position_updated_at'] %}
+        {% set a = trigger.from_state.attributes %}
+        {% set b = trigger.to_state.attributes %}
+        {% set ns = namespace(changed=false) %}
+        {% for k in (a.keys() | list) + (b.keys() | list) %}
+          {% if k not in skip and a.get(k) != b.get(k) %}
+            {% set ns.changed = true %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.changed }}
+      {% endif %}
 
 actions:
   - variables:

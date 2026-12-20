@@ -1,0 +1,158 @@
+// Unit tests for esphome/knob_logic.h, the knob's pure logic.
+// Built and run by tests/test_firmware_logic.py, or by hand:
+//   c++ -std=c++17 -I esphome tests/native/test_knob_logic.cpp -o /tmp/t && /tmp/t
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+
+#include "knob_logic.h"
+
+using namespace knob;
+
+static int failures = 0, checks = 0;
+
+#define CHECK_EQ(actual, expected)                                            \
+  do {                                                                        \
+    ++checks;                                                                 \
+    auto a_ = (actual);                                                       \
+    auto e_ = (expected);                                                     \
+    if (!(a_ == e_)) {                                                        \
+      ++failures;                                                             \
+      std::printf("FAIL %s:%d  %s == %s\n", __FILE__, __LINE__, #actual,      \
+                  #expected);                                                 \
+    }                                                                         \
+  } while (0)
+
+#define CHECK_STR(actual, expected) CHECK_EQ(std::strcmp((actual), (expected)), 0)
+
+static void test_gestures() {
+  CHECK_EQ(classify(0, 0), TAP);
+  CHECK_EQ(classify(40, 40), TAP);           // the edge still counts as a tap
+  CHECK_EQ(classify(-120, 10), SWIPE_LEFT);
+  CHECK_EQ(classify(120, -30), SWIPE_RIGHT);
+  CHECK_EQ(classify(10, -120), SWIPE_UP);
+  CHECK_EQ(classify(-20, 90), SWIPE_DOWN);
+  CHECK_EQ(classify(80, 80), OTHER);         // diagonal: neither swipe
+  CHECK_EQ(classify(80, 41), OTHER);         // not twice as long across
+  CHECK_EQ(classify(81, 40), SWIPE_RIGHT);
+}
+
+static void test_tap_zones() {
+  CHECK_EQ(main_tap_zone(40, 180), ZONE_PREVIOUS);
+  CHECK_EQ(main_tap_zone(320, 180), ZONE_NEXT);
+  CHECK_EQ(main_tap_zone(180, 180), ZONE_PLAY_PAUSE);
+  // Above and below the art band, the edges play or pause too.
+  CHECK_EQ(main_tap_zone(40, 60), ZONE_PLAY_PAUSE);
+  CHECK_EQ(main_tap_zone(320, 300), ZONE_PLAY_PAUSE);
+  CHECK_EQ(main_tap_zone(89, 91), ZONE_PREVIOUS);
+  CHECK_EQ(main_tap_zone(90, 91), ZONE_PLAY_PAUSE);
+}
+
+static void test_settings_rows() {
+  CHECK_EQ(settings_row_at(20), -1);   // the title
+  CHECK_EQ(settings_row_at(56), 0);
+  CHECK_EQ(settings_row_at(77), 0);    // middle of row 0 (58-96)
+  CHECK_EQ(settings_row_at(120), 1);
+  CHECK_EQ(settings_row_at(160), 2);
+  CHECK_EQ(settings_row_at(200), 3);
+  CHECK_EQ(settings_row_at(245), 4);
+  CHECK_EQ(settings_row_at(287), 5);
+  CHECK_EQ(settings_row_at(307), 5);
+  CHECK_EQ(settings_row_at(308), -1);  // below the last row
+  // Every row's own middle maps to that row.
+  for (int r = 0; r < SETTINGS_ROWS; r++) CHECK_EQ(settings_row_at(58 + 42 * r + 19), r);
+}
+
+static void test_battery() {
+  CHECK_EQ(battery_percent(std::numeric_limits<float>::quiet_NaN()), -1);
+  CHECK_EQ(battery_percent(4.70f), 101);  // on USB
+  CHECK_EQ(battery_percent(4.36f), 101);
+  CHECK_EQ(battery_percent(4.30f), 100);
+  CHECK_EQ(battery_percent(4.20f), 100);
+  CHECK_EQ(battery_percent(3.85f), 60);
+  CHECK_EQ(battery_percent(3.80f), 47);   // halfway from 35 to 60
+  CHECK_EQ(battery_percent(3.30f), 0);
+  CHECK_EQ(battery_percent(3.00f), 0);
+  // Never goes down as the voltage goes up.
+  int last = 0;
+  for (float v = 3.0f; v <= 4.35f; v += 0.01f) {
+    int p = battery_percent(v);
+    CHECK_EQ(p >= last, true);
+    CHECK_EQ(p >= 0 && p <= 100, true);
+    last = p;
+  }
+}
+
+static void test_wifi_quality() {
+  CHECK_STR(wifi_quality(-50), "Good");
+  CHECK_STR(wifi_quality(-70), "Fair");
+  CHECK_STR(wifi_quality(-80), "Weak");
+  CHECK_STR(wifi_quality(-67), "Fair");  // boundaries go to the lower grade
+  CHECK_STR(wifi_quality(-75), "Weak");
+}
+
+static void test_hues() {
+  CHECK_EQ(wrap_hue(0), 0);
+  CHECK_EQ(wrap_hue(360), 0);
+  CHECK_EQ(wrap_hue(365), 5);
+  CHECK_EQ(wrap_hue(-5), 355);
+  CHECK_EQ(wrap_hue(-725), 355);
+  CHECK_STR(hue_name(DEFAULT_HUE), "Amber");
+  CHECK_STR(hue_name(205), "Meter blue");
+  CHECK_STR(hue_name(0), "Red");
+  CHECK_STR(hue_name(355), "Red");
+  CHECK_STR(hue_name(120), "Green");
+  CHECK_STR(hue_name(-155), "Meter blue");  // wraps to 205
+  for (int h = -360; h < 720; h++) CHECK_EQ(hue_name(h) != nullptr, true);
+}
+
+static void test_ring_touch() {
+  CHECK_EQ(touch_hue(180, 10), 0);     // top
+  CHECK_EQ(touch_hue(350, 180), 90);   // right
+  CHECK_EQ(touch_hue(180, 350), 180);  // bottom
+  CHECK_EQ(touch_hue(10, 180), 270);   // left
+  CHECK_EQ(touch_hue(300, 60), 45);
+  CHECK_EQ(touch_radius(180, 180), 0);
+  CHECK_EQ(touch_radius(180, 10), 170);
+  CHECK_EQ(touch_radius(180, 180 - RING_INNER) >= RING_INNER, true);
+  CHECK_EQ(touch_radius(200, 200) < RING_INNER, true);  // the middle: done
+}
+
+static void test_colours() {
+  CHECK_EQ(hsv_to_rgb(0, 100, 100), 0xFF0000u);
+  CHECK_EQ(hsv_to_rgb(120, 100, 100), 0x00FF00u);
+  CHECK_EQ(hsv_to_rgb(240, 100, 100), 0x0000FFu);
+  CHECK_EQ(hsv_to_rgb(60, 100, 100), 0xFFFF00u);
+  CHECK_EQ(hsv_to_rgb(0, 0, 100), 0xFFFFFFu);
+  CHECK_EQ(hsv_to_rgb(0, 0, 0), 0x000000u);
+  CHECK_EQ(hsv_to_rgb(360, 100, 100), 0xFF0000u);
+  // The default accent is the original amber (#FFB547) to within a step.
+  unsigned a = accent_rgb(DEFAULT_HUE);
+  CHECK_EQ(a >> 16, 0xFFu);
+  CHECK_EQ(std::abs((int) ((a >> 8) & 0xFF) - 0xB5) <= 4, true);
+  CHECK_EQ(std::abs((int) (a & 0xFF) - 0x47) <= 2, true);
+  // Every accent is bright enough to read on black: its brightest
+  // channel is full and the colour is never grey.
+  for (int h = 0; h < 360; h++) {
+    unsigned c = accent_rgb(h);
+    unsigned r = c >> 16, g = (c >> 8) & 0xFF, b = c & 0xFF;
+    unsigned hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    unsigned lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    CHECK_EQ(hi, 0xFFu);
+    CHECK_EQ(hi - lo > 150, true);
+  }
+}
+
+int main() {
+  test_gestures();
+  test_tap_zones();
+  test_settings_rows();
+  test_battery();
+  test_wifi_quality();
+  test_hues();
+  test_ring_touch();
+  test_colours();
+  std::printf("%d checks, %d failed\n", checks, failures);
+  return failures ? 1 : 0;
+}

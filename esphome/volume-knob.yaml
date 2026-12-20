@@ -15,8 +15,12 @@
 #   swipe up               the speaker list
 #   swipe down from top    settings
 # Speaker list: turn to choose, tap to pick (select_target), swipe down to
-# go back. Settings: tap a row, turn to change it, swipe up to go back.
-# Both close by themselves after 15 s.
+# go back. Settings: tap a switch row to flip it, tap Brightness and turn
+# to change it, tap Accent color or About to open them; swipe up to go
+# back. Menus close by themselves after 15 s.
+#
+# The gesture, battery and colour maths is in knob_logic.h, with unit
+# tests in tests/native.
 #
 # Idle: the clock (analog or digital, chosen in settings) replaces the main
 # screen after 5 s when nothing is playing, or after 30 s when something
@@ -47,8 +51,9 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.7.1"
+    version: "0.8.0"
   includes:
+    - knob_logic.h
     - knob_wifi.h
     - knob_theme.h
   on_boot:
@@ -161,13 +166,17 @@ api:
             lra: !lambda "return lra;"
             effect: !lambda "return effect;"
 
+# Security: no web page and no web upload, so the open setup hotspot can't
+# be used to flash the knob. This shared config has no keys in it; adopt
+# the knob in Home Assistant's ESPHome Builder (it offers "Adopt" once the
+# knob is on Wi-Fi), which adds a unique API encryption key and OTA
+# password for your device. See docs/HOW_IT_WORKS.md, "Security".
 ota:
   - platform: esphome
-  - platform: web_server
 
-web_server:
-  port: 80
-  version: 3
+dashboard_import:
+  package_import_url: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
+  import_full_config: false
 
 wifi:
   # Power saving starts off: the metal case weakens the signal (about
@@ -450,7 +459,7 @@ script:
           lv_obj_set_style_text_color(id(claude_credit), c, 0);
           lv_obj_set_style_bg_color(id(colour_swatch), c, 0);
           lv_obj_set_style_bg_color(id(colour_marker), c, 0);
-          lv_label_set_text(id(colour_name), knob_hue_name(h));
+          lv_label_set_text(id(colour_name), knob::hue_name(h));
           // Marker on the ring, radius 165 from the centre (180, 180).
           float r = h * (float) M_PI / 180.0f;
           lv_obj_set_pos(id(colour_marker), 180 + (int) (165 * sinf(r)) - 15,
@@ -580,29 +589,13 @@ script:
           float rssi = id(wifi_rssi).state;
           if (std::isnan(rssi)) snprintf(buf, sizeof(buf), "--");
           else snprintf(buf, sizeof(buf), "%s \u00B7 %d dBm",
-                        rssi > -67 ? "Good" : rssi > -75 ? "Fair" : "Weak", (int) rssi);
+                        knob::wifi_quality(rssi), (int) rssi);
           lv_label_set_text(id(wifi_val), buf);
           lv_label_set_text(id(ssid_val), id(ssid_txt).state.empty() ? "--" : id(ssid_txt).state.c_str());
           lv_label_set_text(id(ip_val), id(ip_addr).state.empty() ? "--" : id(ip_addr).state.c_str());
-          float v = id(battery_voltage).state;
-          // Battery level from the system voltage (see the development plan).
-          static const float pts[][2] = {{3.30f, 0}, {3.50f, 5}, {3.65f, 15},
-                                         {3.75f, 35}, {3.85f, 60}, {4.00f, 85},
-                                         {4.20f, 100}};
-          int pct = 0;
-          if (!std::isnan(v)) {
-            if (v >= 4.20f) pct = 100;
-            for (int i = 1; i < 7; i++) {
-              if (v < pts[i][0]) {
-                float f = (v - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
-                pct = (int) (pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]));
-                if (pct < 0) pct = 0;
-                break;
-              }
-            }
-          }
-          if (std::isnan(v)) snprintf(buf, sizeof(buf), "--");
-          else if (v > 4.35f) snprintf(buf, sizeof(buf), "Charging");
+          int pct = knob::battery_percent(id(battery_voltage).state);
+          if (pct < 0) snprintf(buf, sizeof(buf), "--");
+          else if (pct > 100) snprintf(buf, sizeof(buf), "Charging");
           else snprintf(buf, sizeof(buf), "%d%%", pct);
           lv_label_set_text(id(battery_val), buf);
           int up = (int) id(uptime_s).state;
@@ -653,7 +646,7 @@ script:
           }
           switch (id(ui_mode)) {
             case 5:
-              id(accent_hue) = knob_wrap_hue(id(accent_hue) + step * 5);
+              id(accent_hue) = knob::wrap_hue(id(accent_hue) + step * 5);
               id(apply_theme)->execute();
               break;
             case 0:
@@ -776,9 +769,9 @@ touchscreen:
           if (id(ui_mode) == 3) id(close_menu)->execute();
           // On the colour screen, a touch on the ring picks the hue, and
           // dragging around it keeps picking.
-          id(ring_drag) = id(ui_mode) == 5 && knob_touch_radius(touch.x, touch.y) >= 115;
+          id(ring_drag) = id(ui_mode) == 5 && knob::touch_radius(touch.x, touch.y) >= knob::RING_INNER;
           if (id(ring_drag)) {
-            id(accent_hue) = knob_touch_hue(touch.x, touch.y);
+            id(accent_hue) = knob::touch_hue(touch.x, touch.y);
             id(apply_theme)->execute();
           }
     on_update:
@@ -787,7 +780,7 @@ touchscreen:
             id(touch_x) = touches[0].x;
             id(touch_y) = touches[0].y;
             if (id(ring_drag) && id(ui_mode) == 5) {
-              int h = knob_touch_hue(touches[0].x, touches[0].y);
+              int h = knob::touch_hue(touches[0].x, touches[0].y);
               if (h != id(accent_hue)) {
                 id(accent_hue) = h;
                 id(apply_theme)->execute();
@@ -802,12 +795,11 @@ touchscreen:
           // A short hold leaves "Hold..." up; clear it.
           if (!id(long_fired)) lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
           if (id(touch_swallowed) || id(long_fired)) return;
-          int dx = id(touch_x) - id(touch_x0);
-          int dy = id(touch_y) - id(touch_y0);
-          bool across = abs(dx) >= 40 && abs(dx) > 2 * abs(dy);
-          bool up = dy <= -40 && abs(dy) > 2 * abs(dx);
-          bool down = dy >= 40 && abs(dy) > 2 * abs(dx);
-          bool tap = abs(dx) <= 40 && abs(dy) <= 40;
+          auto g = knob::classify(id(touch_x) - id(touch_x0), id(touch_y) - id(touch_y0));
+          bool across = g == knob::SWIPE_LEFT || g == knob::SWIPE_RIGHT;
+          bool up = g == knob::SWIPE_UP;
+          bool down = g == knob::SWIPE_DOWN;
+          bool tap = g == knob::TAP;
 
           if (id(ui_mode) == 1) {  // speaker list
             if (down) { id(close_menu)->execute(); return; }
@@ -821,10 +813,9 @@ touchscreen:
           if (id(ui_mode) == 2) {  // settings
             if (up) { id(close_menu)->execute(); return; }
             if (tap) {
-              // Rows start at y 58, 100, 142, 184, 226 and 268, 38 tall.
               // A tap picks the row; on an on/off row it also flips it.
-              int r = (id(touch_y0) - 56) / 42;
-              if (id(touch_y0) >= 56 && r >= 0 && r < 6) {
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0) {
                 id(settings_row) = r;
                 if (r == 4) { id(open_colour)->execute(); return; }
                 if (r == 5) { id(open_about)->execute(); return; }
@@ -848,7 +839,7 @@ touchscreen:
 
           // Main screen.
           if (across) {
-            id(send_action)->execute(dx < 0 ? "next_target" : "previous_target");
+            id(send_action)->execute(g == knob::SWIPE_LEFT ? "next_target" : "previous_target");
             return;
           }
           if (down && id(touch_y0) < 80) { id(open_settings)->execute(); return; }
@@ -857,18 +848,13 @@ touchscreen:
             id(show_toast)->execute("Not a tap or swipe");
             return;
           }
-          // Taps on the left and right edges skip tracks.
-          bool middle_band = id(touch_y0) > 90 && id(touch_y0) < 240;
-          if (middle_band && id(touch_x0) < 90) {
-            id(send_action)->execute("previous_track");
-            return;
+          // Taps on the left and right edges skip tracks; anywhere else
+          // plays or pauses.
+          switch (knob::main_tap_zone(id(touch_x0), id(touch_y0))) {
+            case knob::ZONE_PREVIOUS: id(send_action)->execute("previous_track"); break;
+            case knob::ZONE_NEXT: id(send_action)->execute("next_track"); break;
+            default: id(send_action)->execute("press"); break;
           }
-          if (middle_band && id(touch_x0) > 270) {
-            id(send_action)->execute("next_track");
-            return;
-          }
-          // Anywhere else plays or pauses.
-          id(send_action)->execute("press");
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
 # GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
@@ -940,8 +926,8 @@ interval:
       - lambda: |-
           if (!id(touch_down) || id(long_fired) || id(touch_swallowed)) return;
           if (id(ui_mode) != 0) return;
-          if (abs(id(touch_x) - id(touch_x0)) > 40 ||
-              abs(id(touch_y) - id(touch_y0)) > 40) return;
+          if (knob::classify(id(touch_x) - id(touch_x0),
+                             id(touch_y) - id(touch_y0)) != knob::TAP) return;
           uint32_t held = millis() - id(touch_start_ms);
           if (held >= 250 && held < 600) {
             lv_label_set_text(id(toast_label), "Hold...");

@@ -133,8 +133,19 @@ api:
             else lv_obj_remove_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             lv_label_set_text(id(title_label), title.c_str());
             lv_label_set_text(id(artist_label), artist.c_str());
-            if (!playing && !title.empty()) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-            else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+            // A change between playing and paused is animated (state_pulse);
+            // otherwise the overlay just follows the state.
+            bool paused = !playing && !title.empty();
+            if (was_playing && paused) {
+              id(state_pulse)->execute(false);
+            } else if (!was_playing && playing && id(status_seen)) {
+              id(state_pulse)->execute(true);
+            } else if (!id(state_pulse)->is_running()) {
+              lv_label_set_text(id(overlay_icon), "\uF04B");
+              if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+              else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+            }
+            id(status_seen) = true;
             if (playing) {
               lv_obj_add_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
               lv_obj_remove_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
@@ -348,6 +359,11 @@ globals:
   - id: volume_g
     type: int
     initial_value: "-1"
+  # Set after the first show_status, so the state at start-up isn't
+  # animated as a change.
+  - id: status_seen
+    type: bool
+    initial_value: "false"
   - id: playing_g
     type: bool
     initial_value: "false"
@@ -471,6 +487,41 @@ script:
                        : (pct >= 0 && pct < knob::BATTERY_LOW) ? lv_color_hex(0xFF5A4F)
                        : lv_color_hex(0x8A8A8A);
           lv_obj_set_style_text_color(id(battery_label), c, 0);
+  # Playing <-> paused, animated over the art so it's clear something
+  # happened. Pausing: the pause symbol pulses twice, then the play symbol
+  # (what a tap does next) stays. Playing: the play symbol pulses once and
+  # the overlay goes.
+  - id: state_pulse
+    mode: restart
+    parameters:
+      to_playing: bool
+    then:
+      - lambda: |-
+          lv_obj_t *icon = id(overlay_icon);
+          lv_label_set_text(icon, to_playing ? "\uF04B" : "\uF04C");
+          lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_style_transform_pivot_x(icon, lv_pct(50), 0);
+          lv_obj_set_style_transform_pivot_y(icon, lv_pct(50), 0);
+          lv_anim_t a;
+          lv_anim_init(&a);
+          lv_anim_set_var(&a, icon);
+          lv_anim_set_values(&a, 256, 330);
+          lv_anim_set_duration(&a, 220);
+          lv_anim_set_playback_duration(&a, 220);
+          lv_anim_set_repeat_count(&a, to_playing ? 1 : 2);
+          lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+          lv_anim_set_exec_cb(&a, [](void *o, int32_t v) {
+            lv_obj_set_style_transform_scale((lv_obj_t *) o, v, 0);
+          });
+          lv_anim_start(&a);
+      - delay: !lambda "return to_playing ? 500 : 950;"
+      - lambda: |-
+          lv_obj_set_style_transform_scale(id(overlay_icon), 256, 0);
+          if (to_playing) {
+            if (id(playing_g)) lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          } else {
+            lv_label_set_text(id(overlay_icon), "\uF04B");
+          }
   # One frame of the playing wave. The bars are made the first time.
   - id: update_wave
     then:
@@ -1373,7 +1424,8 @@ lvgl:
             clip_corner: true
             hidden: true
             clickable: false
-        # Paused: the art dims under a pause symbol.
+        # Paused: the art dims under a play symbol (a tap plays). Pausing and
+        # playing are animated by state_pulse.
         - obj:
             id: paused_overlay
             align: CENTER
@@ -1389,10 +1441,11 @@ lvgl:
             scrollable: false
             widgets:
               - label:
+                  id: overlay_icon
                   align: CENTER
                   text_color: 0xFFFFFF
                   text_font: montserrat_48
-                  text: "\uF04C"
+                  text: "\uF04B"
         - label:
             align: LEFT_MID
             x: 36

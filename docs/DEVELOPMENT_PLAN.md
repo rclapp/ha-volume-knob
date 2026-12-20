@@ -224,7 +224,8 @@ backlight at 35% while `sun.sun` is below -3 degrees). Also fixed: a fast
 turn lost detents, because the dial pins were polled once per main loop and
 screen redraws hold it 60-140 ms; they're now counted in an interrupt
 (`knob_dial.h`). A standing-wave animation under the art while music plays
-(`knob::wave_height`), and a pause symbol on the dimmed art when paused.
+(`knob::wave_height`), and pausing or playing animated on the art (a pulsing pause symbol, then
+the play symbol a tap would use).
 Still open: deep sleep on battery, low-battery protection,
 EQ.
 

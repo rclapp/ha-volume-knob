@@ -155,8 +155,9 @@ Done when every control works from the knob, with only a plain text screen.
 
 - **Standing clock** when nothing is playing: show the time (from Home
   Assistant's clock) instead of an empty art box, dimmed, so the knob is
-  useful on a shelf. Decide whether it replaces screen-off or comes before
-  it.
+  useful on a shelf. Decided: when nothing is playing, the clock replaces
+  the main screen; when the knob is left alone, the clock comes first and
+  the screen turns off after the screen timeout.
 - **Screen timeout setting** in the settings screen (for example 30 s, 1
   min, 5 min, never), kept across restarts, instead of the fixed 60 s.
 - **Idea from stage 3 testing:** a sound visualizer around the album art.

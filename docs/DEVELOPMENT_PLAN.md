@@ -168,6 +168,12 @@ Done when every control works from the knob, with only a plain text screen.
 - Still to do from the list above: Wi-Fi setup hotspot row, "Sleep now",
   MAC address.
 
+**Firmware 0.5:** settings rows react to a tap. Tapping "Click on turn",
+"Clock face" or the new "Wi-Fi saver" row flips it; tapping Brightness
+picks it so the dial can change it. Wi-Fi saver turns on the radio's
+light power saving (off by default because of the weak signal through
+the metal case) and is kept across restarts.
+
 ### Stage 4: battery and power
 
 - **Screen timeout setting** in the settings screen (for example 30 s, 1

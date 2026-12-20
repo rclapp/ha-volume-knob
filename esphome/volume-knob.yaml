@@ -45,7 +45,13 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.4"
+    version: "0.5"
+  includes:
+    - knob_wifi.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: "knob_apply_wifi_saver(id(wifi_saver));"
 
 esp32:
   variant: esp32s3
@@ -160,9 +166,9 @@ web_server:
   version: 3
 
 wifi:
-  # Power saving off: the metal case weakens the signal (about -80 dBm),
-  # and a radio that never sleeps keeps a weak link steadier. Costs some
-  # battery; revisit in the battery and power stage.
+  # Power saving starts off: the metal case weakens the signal (about
+  # -80 dBm), and a radio that never sleeps keeps a weak link steadier.
+  # The "Wi-Fi saver" setting on the knob turns light power saving on.
   power_save_mode: none
   ap:
     ssid: "Volume Knob Setup"
@@ -235,6 +241,11 @@ globals:
     type: bool
     restore_value: true
     initial_value: "true"
+  # Wi-Fi light power saving, from the settings screen. Kept across restarts.
+  - id: wifi_saver
+    type: bool
+    restore_value: true
+    initial_value: "false"
   # From the last show_status.
   - id: target_name_g
     type: std::string
@@ -485,6 +496,8 @@ script:
           if (id(detent_click)) lv_obj_add_state(id(click_switch), LV_STATE_CHECKED);
           else lv_obj_remove_state(id(click_switch), LV_STATE_CHECKED);
           lv_label_set_text(id(clock_val), id(clock_analog) ? "Analog" : "Digital");
+          if (id(wifi_saver)) lv_obj_add_state(id(saver_switch), LV_STATE_CHECKED);
+          else lv_obj_remove_state(id(saver_switch), LV_STATE_CHECKED);
           float rssi = id(wifi_rssi).state;
           if (std::isnan(rssi)) snprintf(buf, sizeof(buf), "--");
           else snprintf(buf, sizeof(buf), "%s \u00B7 %d dBm",
@@ -515,10 +528,26 @@ script:
           snprintf(buf, sizeof(buf), "%s \u00B7 up %dh %02dm",
                    ESPHOME_PROJECT_VERSION, up / 3600, (up / 60) % 60);
           lv_label_set_text(id(version_val), buf);
-          lv_obj_t *rows[] = {id(set_row0), id(set_row1), id(set_row2)};
-          for (int i = 0; i < 3; i++)
+          lv_obj_t *rows[] = {id(set_row0), id(set_row1), id(set_row2), id(set_row3)};
+          for (int i = 0; i < 4; i++)
             lv_obj_set_style_border_color(
                 rows[i], lv_color_hex(i == id(settings_row) ? 0xFFB547 : 0x161616), 0);
+  # Flip one of the on/off settings rows (1 click, 2 clock face, 3 Wi-Fi saver).
+  - id: toggle_setting
+    mode: queued
+    parameters:
+      row: int
+    then:
+      - lambda: |-
+          if (row == 1) {
+            id(detent_click) = !id(detent_click);
+            if (id(detent_click)) id(haptic_play)->execute(false, 1);
+          } else if (row == 2) {
+            id(clock_analog) = !id(clock_analog);
+          } else if (row == 3) {
+            id(wifi_saver) = !id(wifi_saver);
+            knob_apply_wifi_saver(id(wifi_saver));
+          }
   # One dial click. What it does depends on the screen.
   - id: dial_step
     mode: queued
@@ -561,11 +590,8 @@ script:
                 auto call = id(backlight).turn_on();
                 call.set_brightness(b);
                 call.perform();
-              } else if (id(settings_row) == 1) {
-                id(detent_click) = !id(detent_click);
-                if (id(detent_click)) id(haptic_play)->execute(false, 1);
-              } else if (id(settings_row) == 2) {
-                id(clock_analog) = !id(clock_analog);
+              } else {
+                id(toggle_setting)->execute(id(settings_row));
               }
               id(refresh_settings)->execute();
               break;
@@ -690,11 +716,13 @@ touchscreen:
           if (id(ui_mode) == 2) {  // settings
             if (up) { id(close_menu)->execute(); return; }
             if (tap) {
-              // Rows: y 70-118, 124-172 and 178-226 on the screen.
-              int y = id(touch_y0);
-              if (y >= 64 && y < 121) id(settings_row) = 0;
-              else if (y >= 121 && y < 175) id(settings_row) = 1;
-              else if (y >= 175 && y < 232) id(settings_row) = 2;
+              // Rows start at y 64, 112, 160 and 208 and are 44 tall.
+              // A tap picks the row; on an on/off row it also flips it.
+              int r = (id(touch_y0) - 62) / 48;
+              if (id(touch_y0) >= 62 && r >= 0 && r < 4) {
+                id(settings_row) = r;
+                if (r > 0) id(toggle_setting)->execute(r);
+              }
               id(refresh_settings)->execute();
             }
             return;
@@ -910,8 +938,8 @@ lvgl:
       pad_all: 0
     - id: row_box
       width: 260
-      height: 48
-      radius: 24
+      height: 44
+      radius: 22
       bg_color: 0x161616
       bg_opa: COVER
       border_width: 2
@@ -1183,7 +1211,7 @@ lvgl:
         - obj:
             id: set_row0
             align: TOP_MID
-            y: 70
+            y: 64
             styles: row_box
             scrollable: false
             clickable: false
@@ -1217,7 +1245,7 @@ lvgl:
         - obj:
             id: set_row1
             align: TOP_MID
-            y: 124
+            y: 112
             styles: row_box
             scrollable: false
             clickable: false
@@ -1243,7 +1271,7 @@ lvgl:
         - obj:
             id: set_row2
             align: TOP_MID
-            y: 178
+            y: 160
             styles: row_box
             scrollable: false
             clickable: false
@@ -1260,12 +1288,38 @@ lvgl:
                   text_color: 0xFFFFFF
                   text_font: inter_16
                   text: ""
-        - label: {align: TOP_LEFT, x: 74, y: 238, styles: info_key, text: "Wi-Fi"}
-        - label: {id: wifi_val, align: TOP_RIGHT, x: -74, y: 238, styles: info_val, text: ""}
-        - label: {align: TOP_LEFT, x: 74, y: 262, styles: info_key, text: "Battery"}
-        - label: {id: battery_val, align: TOP_RIGHT, x: -74, y: 262, styles: info_val, text: ""}
-        - label: {align: TOP_LEFT, x: 74, y: 286, styles: info_key, text: "Version"}
-        - label: {id: version_val, align: TOP_RIGHT, x: -74, y: 286, styles: info_val, text: ""}
+        - obj:
+            id: set_row3
+            align: TOP_MID
+            y: 208
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Wi-Fi saver"
+              - switch:
+                  id: saver_switch
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - label: {align: TOP_LEFT, x: 74, y: 262, styles: info_key, text: "Wi-Fi"}
+        - label: {id: wifi_val, align: TOP_RIGHT, x: -74, y: 262, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 74, y: 284, styles: info_key, text: "Battery"}
+        - label: {id: battery_val, align: TOP_RIGHT, x: -74, y: 284, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 74, y: 306, styles: info_key, text: "Version"}
+        - label: {id: version_val, align: TOP_RIGHT, x: -74, y: 306, styles: info_val, text: ""}
 
     # Idle clocks. The analog face's ticks and hands are drawn in code
     # (update_clock).

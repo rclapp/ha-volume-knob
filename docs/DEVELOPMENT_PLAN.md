@@ -192,6 +192,15 @@ the blue of hi-fi meter lights.
 
 ### Stage 4: battery and power
 
+- **Battery meter on the main screen** (owner request): a small battery
+  icon and percentage, a charging mark on USB, and red when low. Uses the
+  averaged reading and the voltage curve below.
+- **EQ settings** (owner request, to explore): pick a speaker's EQ preset
+  from the knob. WiiM exposes its presets in Home Assistant as sound modes
+  (`media_player.select_sound_mode`); check what Echos expose through Alexa
+  Media Player. Probably a "Sound" row or a screen reached from the
+  speaker, with the dial choosing the preset.
+
 - **Screen timeout setting** in the settings screen (for example 30 s, 1
   min, 5 min, never), kept across restarts, instead of the fixed 60 s.
 - **Idea from stage 3 testing:** a sound visualizer around the album art.

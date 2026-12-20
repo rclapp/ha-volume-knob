@@ -1,21 +1,36 @@
-# Stage 2: controls through Home Assistant, for the GUITION JC3636K518 /
-# Waveshare ESP32-S3-Knob-Touch-LCD-1.8 rotary knob.
+# Volume knob firmware for the GUITION JC3636K518 / Waveshare
+# ESP32-S3-Knob-Touch-LCD-1.8 rotary knob.
 #
 # The dial and the touch screen fire esphome.volume_knob events (see the
-# event table in the repo's README). The screen is plain text: what the
-# blueprint sends back through the show_status action, and the last event
-# sent, for testing.
+# event table in the repo's README). The blueprint sends back what to show
+# through the show_status action.
 #
-# Touch, since the dial has no press:
-#   tap in the middle      press (play or pause)
-#   hold for 0.6 s         long_press (next speaker or group)
+# Main screen:
+#   turn the dial          rotate (volume)
+#   tap the album art      press (play or pause)
+#   hold for 0.6 s         long_press (next speaker or group), with a buzz
 #   swipe left / right     next_target / previous_target
 #   tap the left edge      previous_track
 #   tap the right edge     next_track
+#   swipe up               the speaker list
+#   swipe down from top    settings
+# Speaker list: turn to choose, tap to pick (select_target), swipe down to
+# go back. Settings: tap a row, turn to change it, swipe up to go back.
+# Both close by themselves after 15 s. The screen turns off after 60 s
+# idle; the first touch or click after that only wakes it.
+#
+# ha_url is where the knob fetches album art from. Set it to your Home
+# Assistant's local address if homeassistant.local doesn't resolve, for
+# example: esphome -s ha_url http://192.168.1.50:8123 compile volume-knob.yaml
 
 substitutions:
   name: volume-knob
   friendly_name: Volume Knob
+  ha_url: http://homeassistant.local:8123
+  # Seconds before the screen turns off, and before the list or settings
+  # close by themselves.
+  screen_timeout: "60"
+  menu_timeout: "15"
 
 esphome:
   name: ${name}
@@ -24,15 +39,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.2.1"
-  on_boot:
-    priority: -100
-    then:
-      # LRA mode: a stronger buzz than ERM on this knob's motor (tested
-      # 20 December 2026; ERM gives a lighter click).
-      - script.execute:
-          id: haptic_setup
-          lra: true
+    version: "0.3"
 
 esp32:
   variant: esp32s3
@@ -57,33 +64,49 @@ api:
         target_name: string
         target_index: int
         target_count: int
+        target_names: string
         volume: int
         playing: bool
         title: string
         artist: string
         art_path: string
       then:
-        - lvgl.label.update:
-            id: target_label
-            text: !lambda "return target_name;"
-        - lvgl.label.update:
-            id: position_label
-            text: !lambda |-
-              return std::to_string(target_index + 1) + " of " +
-                     std::to_string(target_count);
-        - lvgl.label.update:
-            id: volume_label
-            text: !lambda |-
-              return volume < 0 ? std::string("--")
-                                : std::to_string(volume) + "%";
-        - lvgl.label.update:
-            id: song_label
-            text: !lambda |-
-              if (title.empty()) return std::string("");
-              return artist.empty() ? title : title + " - " + artist;
-        - lvgl.label.update:
-            id: playing_label
-            text: !lambda 'return playing ? "Playing" : "Paused";'
+        - lambda: |-
+            id(target_index_g) = target_index;
+            id(target_count_g) = target_count;
+            id(target_names_g) = target_names;
+            lv_label_set_text(id(target_label), target_name.c_str());
+            // The built-in fonts have no dots, so the position is "2 / 3".
+            std::string pos = target_count > 1
+                ? std::to_string(target_index + 1) + " / " + std::to_string(target_count)
+                : "";
+            lv_label_set_text(id(position_label), pos.c_str());
+            lv_label_set_text(id(volume_label),
+                              volume < 0 ? "--" : (std::to_string(volume) + "%").c_str());
+            lv_label_set_text(id(title_label), title.c_str());
+            lv_label_set_text(id(artist_label), artist.c_str());
+            if (playing) lv_obj_add_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
+            else if (!title.empty()) lv_obj_remove_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(id(paused_icon), LV_OBJ_FLAG_HIDDEN);
+        - lvgl.arc.update:
+            id: vol_arc
+            value: !lambda "return volume < 0 ? 0 : volume;"
+        # Album art: fetch it again only when the picture changes.
+        - if:
+            condition:
+              lambda: "return art_path != id(art_path_g);"
+            then:
+              - lambda: "id(art_path_g) = art_path;"
+              - if:
+                  condition:
+                    lambda: "return art_path.empty();"
+                  then:
+                    - lvgl.widget.hide: art_img
+                    - lvgl.widget.show: art_placeholder
+                  else:
+                    - online_image.set_url:
+                        id: album_art
+                        url: !lambda 'return std::string("${ha_url}") + art_path;'
     # For tuning the vibration motor from Home Assistant:
     # esphome.volume_knob_haptic_test.
     - action: haptic_test
@@ -92,11 +115,8 @@ api:
         effect: int
       then:
         - script.execute:
-            id: haptic_setup
-            lra: !lambda "return lra;"
-        - script.wait: haptic_setup
-        - script.execute:
             id: haptic_play
+            lra: !lambda "return lra;"
             effect: !lambda "return effect;"
 
 ota:
@@ -119,6 +139,10 @@ captive_portal:
 
 improv_serial:
 
+http_request:
+  timeout: 10s
+  verify_ssl: false
+
 globals:
   # Dial detents not yet sent.
   - id: pending_steps
@@ -129,6 +153,9 @@ globals:
     initial_value: "0"
   # The touch in progress.
   - id: touch_down
+    type: bool
+    initial_value: "false"
+  - id: touch_swallowed
     type: bool
     initial_value: "false"
   - id: long_fired
@@ -149,6 +176,37 @@ globals:
   - id: touch_y
     type: int
     initial_value: "0"
+  # 0 main screen, 1 speaker list, 2 settings.
+  - id: ui_mode
+    type: int
+    initial_value: "0"
+  - id: settings_row
+    type: int
+    initial_value: "0"
+  - id: last_input_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: screen_off
+    type: bool
+    initial_value: "false"
+  # A light click from the motor on each dial click. Kept across restarts.
+  - id: detent_click
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  # From the last show_status.
+  - id: target_index_g
+    type: int
+    initial_value: "0"
+  - id: target_count_g
+    type: int
+    initial_value: "0"
+  - id: target_names_g
+    type: std::string
+    initial_value: '""'
+  - id: art_path_g
+    type: std::string
+    initial_value: '""'
 
 script:
   # Fire one esphome.volume_knob event. Dropped while Home Assistant isn't
@@ -166,22 +224,43 @@ script:
                 event: esphome.volume_knob
                 data:
                   action: !lambda "return name;"
-            - lvgl.label.update:
-                id: last_label
-                text: !lambda 'return "Sent " + name;'
           else:
-            - lvgl.label.update:
-                id: last_label
+            - script.execute:
+                id: show_toast
                 text: "Not connected"
-  # DRV2605 setup: out of standby, internal trigger. ERM (spinning
-  # motor) uses library A; LRA (linear motor) uses the LRA library in
-  # open loop, so no calibration is needed.
-  - id: haptic_setup
+  - id: send_select
+    parameters:
+      index: int
+    then:
+      - if:
+          condition: api.connected
+          then:
+            - homeassistant.event:
+                event: esphome.volume_knob
+                data:
+                  action: select_target
+                  index: !lambda "return index;"
+  # A short message at the bottom of the main screen.
+  - id: show_toast
+    mode: restart
+    parameters:
+      text: string
+    then:
+      - lambda: "lv_label_set_text(id(toast_label), text.c_str());"
+      - delay: 1500ms
+      - lambda: 'lv_label_set_text(id(toast_label), "");'
+  # DRV2605: set up the motor mode, then play one library effect.
+  # LRA open loop gives a clear buzz on this knob's motor (used for a
+  # completed hold); ERM gives a lighter click (used for dial clicks).
+  # Effects: 1 strong click, 10 double click, 14 strong buzz.
+  - id: haptic_play
+    mode: restart
     parameters:
       lra: bool
+      effect: int
     then:
       - lambda: |-
-          bool ok = id(haptic).write_byte(0x01, 0x00);
+          id(haptic).write_byte(0x01, 0x00);  // out of standby
           if (lra) {
             id(haptic).write_byte(0x1A, 0xB6);  // N_ERM_LRA = LRA
             id(haptic).write_byte(0x1D, 0x81);  // LRA open loop
@@ -190,40 +269,154 @@ script:
             id(haptic).write_byte(0x03, 0x06);  // LRA library
           } else {
             id(haptic).write_byte(0x1A, 0x36);  // N_ERM_LRA = ERM
-            id(haptic).write_byte(0x1D, 0xA0);  // defaults
+            id(haptic).write_byte(0x1D, 0xA0);
             id(haptic).write_byte(0x16, 0x8D);  // rated 3.0 V
             id(haptic).write_byte(0x17, 0x9B);  // clamp 3.3 V
             id(haptic).write_byte(0x03, 0x01);  // ERM library A
           }
-          ESP_LOGI("haptic", "DRV2605 %s, %s", ok ? "ready" : "not answering",
-                   lra ? "LRA" : "ERM");
-  # Play one DRV2605 library effect (1 = strong click, 10 = double click,
-  # 14 = strong buzz).
-  - id: haptic_play
-    mode: restart
-    parameters:
-      effect: int
-    then:
-      - lambda: |-
           id(haptic).write_byte(0x04, effect);
           id(haptic).write_byte(0x05, 0x00);
-          id(haptic).write_byte(0x0C, 0x01);
+          id(haptic).write_byte(0x0C, 0x01);  // go
+  - id: wake_screen
+    then:
+      - lambda: "id(screen_off) = false;"
+      - light.turn_on: backlight
+  - id: sleep_screen
+    then:
+      - lambda: |-
+          id(screen_off) = true;
+          id(ui_mode) = 0;
+      - lvgl.page.show: main_page
+      - light.turn_off: backlight
+  - id: open_list
+    then:
+      - lambda: |-
+          // Names arrive as "a|b|c"; the roller wants "a\nb\nc".
+          std::string opts = id(target_names_g);
+          if (opts.empty()) opts = "No speakers yet";
+          for (auto &c : opts) if (c == '|') c = '\n';
+          lv_roller_set_options(id(target_roller)->obj, opts.c_str(),
+                                LV_ROLLER_MODE_NORMAL);
+          lv_roller_set_selected(id(target_roller)->obj, id(target_index_g),
+                                 LV_ANIM_OFF);
+          id(ui_mode) = 1;
+      - lvgl.page.show: list_page
+  - id: open_settings
+    then:
+      - lambda: |-
+          id(ui_mode) = 2;
+          id(settings_row) = 0;
+      - script.execute: refresh_settings
+      - lvgl.page.show: settings_page
+  - id: close_menu
+    then:
+      - lambda: "id(ui_mode) = 0;"
+      - lvgl.page.show: main_page
+  # Redraw the settings rows; the chosen row is shown in amber.
+  - id: refresh_settings
+    then:
+      - lambda: |-
+          char buf[64];
+          float b = id(backlight).remote_values.is_on()
+                        ? id(backlight).remote_values.get_brightness() : 0.0f;
+          snprintf(buf, sizeof(buf), "Brightness  %d%%", (int) roundf(b * 100));
+          lv_label_set_text(id(row_brightness), buf);
+          snprintf(buf, sizeof(buf), "Click on turn  %s",
+                   id(detent_click) ? "On" : "Off");
+          lv_label_set_text(id(row_click), buf);
+          float rssi = id(wifi_rssi).state;
+          snprintf(buf, sizeof(buf), "Wi-Fi  %s  %s",
+                   std::isnan(rssi) ? "--" : (std::to_string((int) rssi) + " dBm").c_str(),
+                   id(ip_addr).state.c_str());
+          lv_label_set_text(id(row_wifi), buf);
+          float v = id(battery_voltage).state;
+          // Battery level from the system voltage (see the development plan).
+          static const float pts[][2] = {{3.30f, 0}, {3.50f, 5}, {3.65f, 15},
+                                         {3.75f, 35}, {3.85f, 60}, {4.00f, 85},
+                                         {4.20f, 100}};
+          int pct = 0;
+          if (!std::isnan(v)) {
+            if (v >= 4.20f) pct = 100;
+            for (int i = 1; i < 7; i++) {
+              if (v < pts[i][0]) {
+                float f = (v - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+                pct = (int) (pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]));
+                if (pct < 0) pct = 0;
+                break;
+              }
+            }
+          }
+          if (std::isnan(v)) snprintf(buf, sizeof(buf), "Battery  --");
+          else if (v > 4.35f) snprintf(buf, sizeof(buf), "Battery  charging");
+          else snprintf(buf, sizeof(buf), "Battery  %d%%  %.2f V", pct, v);
+          lv_label_set_text(id(row_battery), buf);
+          int up = (int) id(uptime_s).state;
+          snprintf(buf, sizeof(buf), "Version %s  up %dh %02dm",
+                   ESPHOME_PROJECT_VERSION, up / 3600, (up / 60) % 60);
+          lv_label_set_text(id(row_about), buf);
+          lv_obj_t *rows[] = {id(row_brightness), id(row_click)};
+          for (int i = 0; i < 2; i++)
+            lv_obj_set_style_text_color(
+                rows[i], lv_color_hex(i == id(settings_row) ? 0xFFC000 : 0xFFFFFF), 0);
+  # One dial click. What it does depends on the screen.
+  - id: dial_step
+    mode: queued
+    max_runs: 30
+    parameters:
+      step: int
+    then:
+      - lambda: |-
+          id(last_input_ms) = millis();
+          if (id(screen_off)) {
+            // The first click after the screen was off only wakes it.
+            id(wake_screen)->execute();
+            return;
+          }
+          switch (id(ui_mode)) {
+            case 0:
+              id(pending_steps) += step;
+              if (id(detent_click)) id(haptic_play)->execute(false, 1);
+              break;
+            case 1: {
+              lv_obj_t *r = id(target_roller)->obj;
+              int n = lv_roller_get_option_count(r);
+              int s = (int) lv_roller_get_selected(r) + step;
+              if (s < 0) s = 0;
+              if (s >= n) s = n - 1;
+              lv_roller_set_selected(r, s, LV_ANIM_ON);
+              break;
+            }
+            case 2:
+              if (id(settings_row) == 0) {
+                float b = id(backlight).remote_values.get_brightness() + step * 0.05f;
+                if (b < 0.10f) b = 0.10f;
+                if (b > 1.0f) b = 1.0f;
+                auto call = id(backlight).turn_on();
+                call.set_brightness(b);
+                call.perform();
+              } else if (id(settings_row) == 1) {
+                id(detent_click) = !id(detent_click);
+                if (id(detent_click)) id(haptic_play)->execute(false, 1);
+              }
+              id(refresh_settings)->execute();
+              break;
+          }
 
-# Backlight, PWM on GPIO 47.
+# Backlight, PWM on GPIO 47. Off when the screen sleeps.
 output:
   - platform: ledc
     id: backlight_pwm
     pin: GPIO47
     frequency: 50kHz
     min_power: 0.10
-    zero_means_zero: false
+    zero_means_zero: true
 
 light:
   - platform: monochromatic
     id: backlight
     name: Backlight
     output: backlight_pwm
-    restore_mode: ALWAYS_ON
+    restore_mode: RESTORE_DEFAULT_ON
     default_transition_length: 0s
 
 # Display: ST77916, 360 x 360, quad SPI.
@@ -243,6 +436,26 @@ display:
     auto_clear_enabled: false
     update_interval: never
 
+image:
+  # Album art from Home Assistant's media proxy; the URL is set by
+  # show_status.
+  - platform: online_image
+    id: album_art
+    url: ${ha_url}/
+    format: JPEG
+    type: RGB565
+    resize: 150x150
+    update_interval: never
+    on_download_finished:
+      - lvgl.image.update:
+          id: art_img
+          src: album_art
+      - lvgl.widget.show: art_img
+      - lvgl.widget.hide: art_placeholder
+    on_error:
+      - lvgl.widget.hide: art_img
+      - lvgl.widget.show: art_placeholder
+
 # Touch: CST816 on I2C. Gestures are worked out here rather than with
 # LVGL buttons, so one touch only ever sends one event.
 i2c:
@@ -250,7 +463,6 @@ i2c:
   sda: GPIO11
   scl: GPIO12
   frequency: 400kHz
-  scan: true
 
 # DRV2605 haptic driver, on the touch chip's bus.
 i2c_device:
@@ -266,12 +478,15 @@ touchscreen:
     reset_pin: GPIO10
     on_touch:
       - lambda: |-
+          id(last_input_ms) = millis();
           id(touch_down) = true;
           id(long_fired) = false;
           id(touch_start_ms) = millis();
           id(touch_x0) = id(touch_x) = touch.x;
           id(touch_y0) = id(touch_y) = touch.y;
-          lv_label_set_text(id(last_label), "Touch...");
+          // The first touch after the screen was off only wakes it.
+          id(touch_swallowed) = id(screen_off);
+          if (id(screen_off)) id(wake_screen)->execute();
     on_update:
       - lambda: |-
           if (!touches.empty()) {
@@ -282,17 +497,44 @@ touchscreen:
       - lambda: |-
           if (!id(touch_down)) return;
           id(touch_down) = false;
-          if (id(long_fired)) return;
+          id(last_input_ms) = millis();
+          if (id(touch_swallowed) || id(long_fired)) return;
           int dx = id(touch_x) - id(touch_x0);
           int dy = id(touch_y) - id(touch_y0);
-          // Swipe: at least 40 px across, clearly more across than down.
-          if (abs(dx) >= 40 && abs(dx) > 2 * abs(dy)) {
+          bool across = abs(dx) >= 40 && abs(dx) > 2 * abs(dy);
+          bool up = dy <= -40 && abs(dy) > 2 * abs(dx);
+          bool down = dy >= 40 && abs(dy) > 2 * abs(dx);
+          bool tap = abs(dx) <= 40 && abs(dy) <= 40;
+
+          if (id(ui_mode) == 1) {  // speaker list
+            if (down) { id(close_menu)->execute(); return; }
+            if (tap) {
+              int i = lv_roller_get_selected(id(target_roller)->obj);
+              if (id(target_count_g) > 0) id(send_select)->execute(i);
+              id(close_menu)->execute();
+            }
+            return;
+          }
+          if (id(ui_mode) == 2) {  // settings
+            if (up) { id(close_menu)->execute(); return; }
+            if (tap) {
+              // The two rows sit at y = 130 and 170 on the screen.
+              if (id(touch_y0) >= 110 && id(touch_y0) < 150) id(settings_row) = 0;
+              else if (id(touch_y0) >= 150 && id(touch_y0) < 190) id(settings_row) = 1;
+              id(refresh_settings)->execute();
+            }
+            return;
+          }
+
+          // Main screen.
+          if (across) {
             id(send_action)->execute(dx < 0 ? "next_target" : "previous_target");
             return;
           }
-          // Moved but not a clear swipe: ignore, and say so.
-          if (abs(dx) > 40 || abs(dy) > 40) {
-            lv_label_set_text(id(last_label), "Not a tap or swipe");
+          if (down && id(touch_y0) < 80) { id(open_settings)->execute(); return; }
+          if (up) { id(open_list)->execute(); return; }
+          if (!tap) {
+            id(show_toast)->execute("Not a tap or swipe");
             return;
           }
           // Taps on the left and right edges skip tracks.
@@ -305,8 +547,7 @@ touchscreen:
             id(send_action)->execute("next_track");
             return;
           }
-          // Anywhere else: press, at once. Double tap is kept free for
-          // something else later, so no waiting for a second tap.
+          // Anywhere else plays or pauses.
           id(send_action)->execute("press");
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
@@ -324,7 +565,9 @@ binary_sensor:
     filters:
       - delayed_on_off: 2ms
     on_press:
-      - lambda: "id(pending_steps) += 1;"
+      - script.execute:
+          id: dial_step
+          step: 1
   - platform: gpio
     id: dial_ccw_pulse
     internal: true
@@ -336,7 +579,9 @@ binary_sensor:
     filters:
       - delayed_on_off: 2ms
     on_press:
-      - lambda: "id(pending_steps) -= 1;"
+      - script.execute:
+          id: dial_step
+          step: -1
 
 interval:
   # Send the detents added up since the last turn, at most every 200 ms.
@@ -358,30 +603,42 @@ interval:
                       data:
                         action: rotate
                         steps: !lambda "return id(sent_steps);"
-                  - lvgl.label.update:
-                      id: last_label
-                      text: !lambda |-
-                        return std::string("Sent rotate ") +
-                               (id(sent_steps) > 0 ? "+" : "") +
-                               std::to_string(id(sent_steps));
-  # Long press: held 0.6 s without moving more than 40 px. Fingers drift
-  # more than expected while holding still. Shows "Hold..." from 0.25 s so
-  # it is clear the hold is being counted.
+                else:
+                  - script.execute:
+                      id: show_toast
+                      text: "Not connected"
+  # Long press: held 0.6 s without moving more than 40 px, on the main
+  # screen. Shows "Hold..." from 0.25 s so it is clear the hold counts.
   - interval: 50ms
     then:
       - lambda: |-
-          if (!id(touch_down) || id(long_fired)) return;
+          if (!id(touch_down) || id(long_fired) || id(touch_swallowed)) return;
+          if (id(ui_mode) != 0) return;
           if (abs(id(touch_x) - id(touch_x0)) > 40 ||
               abs(id(touch_y) - id(touch_y0)) > 40) return;
           uint32_t held = millis() - id(touch_start_ms);
           if (held >= 250 && held < 600) {
-            lv_label_set_text(id(last_label), "Hold...");
+            lv_label_set_text(id(toast_label), "Hold...");
             return;
           }
           if (held < 600) return;
           id(long_fired) = true;
-          id(haptic_play)->execute(1);
+          lv_label_set_text(id(toast_label), "");
+          id(haptic_play)->execute(true, 1);
           id(send_action)->execute("long_press");
+  # Menus close, and the screen turns off, when nothing is touched.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(screen_off) || id(touch_down)) return;
+          uint32_t idle = millis() - id(last_input_ms);
+          if (id(ui_mode) != 0 && idle > ${menu_timeout} * 1000UL) {
+            id(close_menu)->execute();
+          } else if (id(ui_mode) == 0 && idle > ${screen_timeout} * 1000UL) {
+            id(sleep_screen)->execute();
+          } else if (id(ui_mode) == 2) {
+            id(refresh_settings)->execute();
+          }
 
 sensor:
   # Battery: system rail through a 1:2 divider on GPIO 1.
@@ -395,84 +652,239 @@ sensor:
     filters:
       - multiply: 2.0
   - platform: wifi_signal
+    id: wifi_rssi
     name: Wi-Fi signal
     update_interval: 30s
   - platform: uptime
+    id: uptime_s
     name: Uptime
 
 text_sensor:
   - platform: wifi_info
     ip_address:
+      id: ip_addr
       name: IP address
 
-# Plain text screen.
 lvgl:
   displays: [knob_display]
   touchscreens: [knob_touch]
   buffer_size: 25%
+  style_definitions:
+    - id: row_style
+      text_color: 0xFFFFFF
+      text_font: montserrat_20
   pages:
     - id: main_page
       bg_color: 0x000000
       widgets:
-        - label:
-            id: position_label
+        # Volume, around the edge, open at the bottom.
+        - arc:
+            id: vol_arc
             align: CENTER
-            y: -115
-            text_color: 0x808080
-            text_font: montserrat_16
-            text: ""
+            width: 344
+            height: 344
+            start_angle: 135
+            end_angle: 45
+            min_value: 0
+            max_value: 100
+            value: 0
+            arc_width: 10
+            arc_color: 0x303030
+            indicator:
+              arc_color: 0xFFC000
+              arc_width: 10
+            knob:
+              bg_opa: TRANSP
+            clickable: false
+        # A hint that settings pull down from the top.
+        - label:
+            align: TOP_MID
+            y: 20
+            text_color: 0x505050
+            text_font: montserrat_14
+            text: ""
         - label:
             id: target_label
             align: CENTER
-            y: -85
-            width: 260
+            y: -122
+            width: 220
             long_mode: DOT
             text_align: CENTER
             text_color: 0xFFFFFF
-            text_font: montserrat_24
+            text_font: montserrat_20
             text: "Volume Knob"
         - label:
-            id: volume_label
+            id: position_label
             align: CENTER
-            y: -30
-            text_color: 0xFFC000
+            y: -100
+            text_color: 0x808080
+            text_font: montserrat_14
+            text: ""
+        # Album art, with a music note while there is none.
+        - obj:
+            id: art_placeholder
+            align: CENTER
+            y: -10
+            width: 150
+            height: 150
+            radius: 12
+            bg_color: 0x202020
+            border_width: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  text_color: 0x606060
+                  text_font: montserrat_48
+                  text: ""
+        - image:
+            id: art_img
+            align: CENTER
+            y: -10
+            src: album_art
+            radius: 12
+            clip_corner: true
+            hidden: true
+            clickable: false
+        - label:
+            id: paused_icon
+            align: CENTER
+            y: -10
+            text_color: 0xFFFFFF
             text_font: montserrat_48
-            text: "--"
+            text: ""
+            hidden: true
         - label:
             align: LEFT_MID
-            x: 30
-            y: 0
-            text_color: 0x808080
+            x: 26
+            y: -10
+            text_color: 0x909090
             text_font: montserrat_24
             text: ""
         - label:
             align: RIGHT_MID
-            x: -30
-            y: 0
-            text_color: 0x808080
+            x: -26
+            y: -10
+            text_color: 0x909090
             text_font: montserrat_24
             text: ""
         - label:
-            id: song_label
+            id: title_label
             align: CENTER
-            y: 30
-            width: 260
+            y: 82
+            width: 230
             long_mode: DOT
             text_align: CENTER
             text_color: 0xFFFFFF
             text_font: montserrat_16
             text: ""
         - label:
-            id: playing_label
+            id: artist_label
             align: CENTER
-            y: 60
-            text_color: 0x808080
-            text_font: montserrat_16
+            y: 102
+            width: 210
+            long_mode: DOT
+            text_align: CENTER
+            text_color: 0x909090
+            text_font: montserrat_14
             text: ""
         - label:
-            id: last_label
+            id: volume_label
             align: CENTER
-            y: 105
+            y: 132
+            text_color: 0xFFC000
+            text_font: montserrat_24
+            text: "--"
+        - label:
+            id: toast_label
+            align: CENTER
+            y: 158
             text_color: 0x2080FF
+            text_font: montserrat_14
+            text: ""
+
+    - id: list_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            align: CENTER
+            y: -125
+            text_color: 0xFFC000
+            text_font: montserrat_20
+            text: "Speakers"
+        - roller:
+            id: target_roller
+            align: CENTER
+            width: 270
+            visible_row_count: 5
+            options: ["No speakers yet"]
+            text_font: montserrat_20
+            text_color: 0x909090
+            bg_color: 0x000000
+            border_width: 0
+            clickable: false
+            selected:
+              bg_color: 0x303030
+              text_color: 0xFFFFFF
+        - label:
+            align: CENTER
+            y: 125
+            text_color: 0x707070
+            text_font: montserrat_14
+            text: "Turn to choose, tap to pick"
+
+    - id: settings_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            align: CENTER
+            y: -125
+            text_color: 0xFFC000
+            text_font: montserrat_20
+            text: "Settings"
+        - label:
+            align: CENTER
+            y: -95
+            text_color: 0x707070
+            text_font: montserrat_14
+            text: "Tap a row, turn to change"
+        - label:
+            id: row_brightness
+            align: CENTER
+            y: -50
+            styles: row_style
+            text: "Brightness"
+        - label:
+            id: row_click
+            align: CENTER
+            y: -10
+            styles: row_style
+            text: "Click on turn"
+        - label:
+            id: row_wifi
+            align: CENTER
+            y: 35
+            text_color: 0x909090
             text_font: montserrat_16
-            text: "Turn or tap to test"
+            text: "Wi-Fi"
+        - label:
+            id: row_battery
+            align: CENTER
+            y: 65
+            text_color: 0x909090
+            text_font: montserrat_16
+            text: "Battery"
+        - label:
+            id: row_about
+            align: CENTER
+            y: 95
+            text_color: 0x909090
+            text_font: montserrat_16
+            text: "Version"
+        - label:
+            align: BOTTOM_MID
+            y: -22
+            text_color: 0x505050
+            text_font: montserrat_14
+            text: ""

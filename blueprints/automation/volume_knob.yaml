@@ -262,6 +262,14 @@ actions:
           target_name: "{{ state_attr(shown, 'friendly_name') or shown }}"
           target_index: "{{ targets.index(shown) }}"
           target_count: "{{ targets | count }}"
+          # Every speaker and group, in order, for the knob's list.
+          target_names: >-
+            {% set ns = namespace(out=[]) %}
+            {% for t in targets %}
+              {% set n = state_attr(t, 'friendly_name') or t %}
+              {% set ns.out = ns.out + [n | replace('|', '/')] %}
+            {% endfor %}
+            {{ ns.out | join('|') }}
           volume: >-
             {{ ((levels | sum / levels | count) * 100) | round | int
                if levels | count > 0 else -1 }}

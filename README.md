@@ -114,6 +114,7 @@ When the knob's ESPHome name is set, the blueprint calls the knob's
 | --- | --- |
 | `target_name` | Name of the selected speaker or group. |
 | `target_index`, `target_count` | Its position in the list, from 0. |
+| `target_names` | Every speaker and group in the list, in order, separated by `\|`. |
 | `volume` | Volume from 0 to 100, the average for a group, or -1 if unknown. |
 | `playing` | Whether the now-playing player is playing. |
 | `title`, `artist` | The current song. |

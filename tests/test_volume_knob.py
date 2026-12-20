@@ -194,6 +194,9 @@ async def test_status_sent_to_screen(hass, calls):
     assert status["target_name"] == "media_player.office"
     assert status["target_index"] == 1
     assert status["target_count"] == 3
+    assert status["target_names"] == (
+        "Outdoors|media_player.office|media_player.kitchen"
+    )
     assert status["volume"] == 99
     assert status["playing"] is True
     assert status["title"] == "Song"

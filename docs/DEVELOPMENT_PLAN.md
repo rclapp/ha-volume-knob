@@ -15,7 +15,7 @@ ESP32-S3-Knob-Touch-LCD-1.8, with a built-in LiPo battery.
 | Display | ST77916, 360 × 360, QSPI: CS 14, CLK 13, D0–D3 15–18, RST 21 | Some sources call it SH8601, after the driver code Waveshare's demo uses, but the startup commands are the ST77916's. |
 | Backlight | GPIO 47, PWM | 0 = off. |
 | Touch | CST816, I²C SDA 11, SCL 12, INT 9, RST 10, address 0x15 | One finger: taps and swipes. |
-| Encoder | A 8, B 7 | Also wake pins from deep sleep. |
+| Dial | Clockwise pulse 8, anticlockwise pulse 7 | Not a quadrature encoder: one pulse per detent on one pin. Also wake pins from deep sleep. |
 | Battery voltage | GPIO 1 (ADC1 channel 0), 1:2 divider | Reads the system rail; over about 4.35 V means USB is connected. |
 | Vibration motor | DRV2605 haptic driver, on the touch chip's I²C bus | For a click feel per detent and for confirmations. |
 | Dial press | None | The dial only turns. Presses come from the touch screen. |
@@ -39,7 +39,7 @@ drivers are required:
 | --- | --- |
 | Display | `mipi_spi` with model `JC3636W518V2` (its startup sequence is this panel's ST77916 one) and the knob's own pins |
 | Touch | `cst816` |
-| Dial | `rotary_encoder`, plus a `binary_sensor` for the press |
+| Dial | two `gpio` `binary_sensor`s, one per direction, counted in a template sensor (`rotary_encoder` counts once and stops) |
 | Screen layout | `lvgl` |
 | Album art | `online_image`, from Home Assistant's media proxy URL |
 | Battery | `adc` |

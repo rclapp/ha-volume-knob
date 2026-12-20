@@ -110,13 +110,23 @@ touchscreen:
             format: "Touch %d, %d"
             args: [touch.x, touch.y]
 
-# Dial: encoder A on GPIO 8, B on GPIO 7 (10k pull-ups on the board).
+# Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
+# GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
+# board). The rotary_encoder platform counted once and then stopped, so
+# the two pins are read as separate inputs and counted here.
+globals:
+  - id: dial_count
+    type: int
+    initial_value: "0"
+
 sensor:
-  - platform: rotary_encoder
+  - platform: template
     id: dial
     name: Dial
-    pin_a: GPIO8
-    pin_b: GPIO7
+    unit_of_measurement: steps
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: "return id(dial_count);"
     on_value:
       - lvgl.label.update:
           id: dial_label
@@ -149,6 +159,34 @@ sensor:
     name: Uptime
 
 binary_sensor:
+  - platform: gpio
+    id: dial_cw_pulse
+    internal: true
+    pin:
+      number: GPIO8
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on_off: 2ms
+    on_press:
+      - lambda: |-
+          id(dial_count) += 1;
+          id(dial).publish_state(id(dial_count));
+  - platform: gpio
+    id: dial_ccw_pulse
+    internal: true
+    pin:
+      number: GPIO7
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on_off: 2ms
+    on_press:
+      - lambda: |-
+          id(dial_count) += -1;
+          id(dial).publish_state(id(dial_count));
   # The board's boot button, if one can be reached. The dial itself is
   # not expected to have a push button; this test finds out.
   - platform: gpio

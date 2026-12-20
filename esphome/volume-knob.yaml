@@ -29,12 +29,11 @@ esphome:
   on_boot:
     priority: -100
     then:
-      # Haptics: take the DRV2605 out of standby, internal trigger, ERM
-      # library A (the chip's defaults otherwise).
-      - lambda: |-
-          bool ok = id(haptic).write_byte(0x01, 0x00);
-          id(haptic).write_byte(0x03, 0x01);
-          ESP_LOGI("haptic", "DRV2605 %s", ok ? "ready" : "not answering");
+      # LRA mode: a stronger buzz than ERM on this knob's motor (tested
+      # 20 December 2026; ERM gives a lighter click).
+      - script.execute:
+          id: haptic_setup
+          lra: true
 
 esp32:
   variant: esp32s3
@@ -86,6 +85,20 @@ api:
         - lvgl.label.update:
             id: playing_label
             text: !lambda 'return playing ? "Playing" : "Paused";'
+    # For tuning the vibration motor from Home Assistant:
+    # esphome.volume_knob_haptic_test.
+    - action: haptic_test
+      variables:
+        lra: bool
+        effect: int
+      then:
+        - script.execute:
+            id: haptic_setup
+            lra: !lambda "return lra;"
+        - script.wait: haptic_setup
+        - script.execute:
+            id: haptic_play
+            effect: !lambda "return effect;"
 
 ota:
   - platform: esphome
@@ -161,6 +174,30 @@ script:
             - lvgl.label.update:
                 id: last_label
                 text: "Not connected"
+  # DRV2605 setup: out of standby, internal trigger. ERM (spinning
+  # motor) uses library A; LRA (linear motor) uses the LRA library in
+  # open loop, so no calibration is needed.
+  - id: haptic_setup
+    parameters:
+      lra: bool
+    then:
+      - lambda: |-
+          bool ok = id(haptic).write_byte(0x01, 0x00);
+          if (lra) {
+            id(haptic).write_byte(0x1A, 0xB6);  // N_ERM_LRA = LRA
+            id(haptic).write_byte(0x1D, 0x81);  // LRA open loop
+            id(haptic).write_byte(0x16, 0x53);  // rated 1.8 V rms
+            id(haptic).write_byte(0x17, 0x89);  // clamp 2.9 V
+            id(haptic).write_byte(0x03, 0x06);  // LRA library
+          } else {
+            id(haptic).write_byte(0x1A, 0x36);  // N_ERM_LRA = ERM
+            id(haptic).write_byte(0x1D, 0xA0);  // defaults
+            id(haptic).write_byte(0x16, 0x8D);  // rated 3.0 V
+            id(haptic).write_byte(0x17, 0x9B);  // clamp 3.3 V
+            id(haptic).write_byte(0x03, 0x01);  // ERM library A
+          }
+          ESP_LOGI("haptic", "DRV2605 %s, %s", ok ? "ready" : "not answering",
+                   lra ? "LRA" : "ERM");
   # Play one DRV2605 library effect (1 = strong click, 10 = double click,
   # 14 = strong buzz).
   - id: haptic_play

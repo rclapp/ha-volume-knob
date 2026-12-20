@@ -14,7 +14,7 @@ encryption key and is optional.
 | --- | --- | --- |
 | The internet | No. Nothing opens a port to the internet. The knob only fetches update information from GitHub Pages. | No. No GitHub updater either. |
 | A device on your Wi-Fi | Its ESPHome API (port 6053), unencrypted. **No upload port.** | Its API, encrypted with your key, and an encrypted upload port (3232). |
-| Someone near your home, not on your Wi-Fi | Only if the knob loses your Wi-Fi for about a minute: it then opens a **"Volume Knob Setup"** hotspot with no password, so it can be set up again. | Same, but the hotspot has your password. |
+| Someone near your home, not on your Wi-Fi | No. The knob has no setup hotspot: Wi-Fi is set over USB. | No. |
 
 ## What's protected
 
@@ -24,7 +24,6 @@ encryption key and is optional.
 | Someone serves the knob a fake update | **Blocked.** Updates come only from `https://rclapp.github.io/ha-volume-knob/`, the certificate is checked, and the firmware must match the manifest's checksum. | No GitHub updates at all. |
 | Someone on your Wi-Fi controls the knob or reads its sensors | Possible: they could change what its screen shows, or read battery, signal and uptime. It controls nothing else in your home. | **Blocked:** encrypted with your key. |
 | Someone listens to Home Assistant ↔ knob traffic | Possible: speaker names, song titles, album art paths. | **Blocked.** |
-| Someone joins the setup hotspot | Possible while it's up; all they can do is pick which Wi-Fi the knob joins. | Needs your password. |
 | Someone with the knob in hand flashes it over USB | Possible, as with any ESP32 board. | Same. |
 
 **What you trust in the standard setup:** this GitHub repository. Whoever
@@ -51,7 +50,6 @@ runs out of memory and can take other add-ons down with it).
 
    ```yaml
    api_encryption_key: "paste the output of: openssl rand -base64 32"
-   ap_password: "any password, 8+ characters"
    ```
 
 4. Build and install, over USB the first time, or over Wi-Fi once the
@@ -101,8 +99,6 @@ Keep `secrets.yaml`: every later build needs the same key.
    wifi:
      ssid: !secret wifi_ssid
      password: !secret wifi_password
-     ap:
-       password: !secret volume_knob_ap_password
    ```
 
 3. Under **Secrets** (top right), make sure these exist with your values:
@@ -111,7 +107,6 @@ Keep `secrets.yaml`: every later build needs the same key.
    wifi_ssid: "your Wi-Fi name"
    wifi_password: "your Wi-Fi password"
    volume_knob_api_key: "paste the output of: openssl rand -base64 32"
-   volume_knob_ap_password: "any password, 8+ characters"
    ```
 
 4. The standard firmware has no upload port, so install the first time
@@ -125,6 +120,16 @@ Keep `secrets.yaml`: every later build needs the same key.
 
 Click **Install** on the [project site](https://rclapp.github.io/ha-volume-knob/#try-it)
 over USB. In Home Assistant, reconfigure the knob and leave the key empty.
+
+## Changing Wi-Fi
+
+There's no setup hotspot: ESPHome's hotspot page includes a firmware
+upload, which anyone nearby could use while the hotspot is up. To move the
+knob to a new network, plug it into a computer with USB-C, open the
+[project site](https://rclapp.github.io/ha-volume-knob/#try-it) in Chrome
+or Edge, click **Install**, and choose **Change Wi-Fi** (or use
+[ESPHome Web](https://web.esphome.io)). If the knob can't reach its
+network it keeps retrying; nothing else changes.
 
 ## What the knob sends and fetches
 

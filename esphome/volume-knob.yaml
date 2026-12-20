@@ -51,7 +51,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.9.0"
+    version: "0.9.1"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -195,10 +195,10 @@ wifi:
   # -80 dBm), and a radio that never sleeps keeps a weak link steadier.
   # The "Wi-Fi saver" setting on the knob turns light power saving on.
   power_save_mode: none
-  ap:
-    ssid: "Volume Knob Setup"
-
-captive_portal:
+  # No setup hotspot: ESPHome's hotspot page includes a firmware upload,
+  # which anyone nearby could use while the hotspot is up. Wi-Fi is set
+  # over USB instead (the site's Install button, or ESPHome Web), through
+  # Improv serial. If the knob can't reach Wi-Fi it keeps retrying.
 
 improv_serial:
 

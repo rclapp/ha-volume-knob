@@ -47,10 +47,8 @@ wifi:
   # and a radio that never sleeps keeps a weak link steadier. Costs some
   # battery; revisit in the battery and power stage.
   power_save_mode: none
-  ap:
-    ssid: "Volume Knob Setup"
-
-captive_portal:
+  # No setup hotspot (its page includes a firmware upload); Wi-Fi is set
+  # over USB through Improv serial.
 
 improv_serial:
 

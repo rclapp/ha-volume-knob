@@ -7,7 +7,6 @@
 #
 # secrets.yaml:
 #   api_encryption_key: "<output of: openssl rand -base64 32>"
-#   ap_password: "<any password, 8+ characters>"
 #
 # Differences from the standard firmware:
 # - Home Assistant talks to the knob encrypted, with your key; nothing else
@@ -30,7 +29,3 @@ ota:
 
 update:
   - id: !remove github_update
-
-wifi:
-  ap:
-    password: !secret ap_password

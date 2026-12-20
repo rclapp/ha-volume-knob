@@ -199,6 +199,8 @@ Known limits, roughly in order of how much you'd notice them:
   with a "Not connected" message.
 - **Volume overrides aren't watched:** if a speaker's volume changes only
   on its override entity, the screen catches up on the next change.
+- **Changing Wi-Fi needs USB.** There's no setup hotspot, for security; see
+  [Changing Wi-Fi](SECURITY.md#changing-wi-fi).
 - **One knob per automation.** For a second knob, make a second helper and
   automation.
 - **`ha_url` is set at build time.** If `homeassistant.local` doesn't

@@ -58,3 +58,12 @@ def test_command_line(tmp_path):
     )
     m = json.loads(out.read_text())
     assert m["builds"][0]["ota"]["md5"] == hashlib.md5(b"ota").hexdigest()
+
+
+@pytest.mark.parametrize("name", ["volume-knob.yaml", "volume-knob-hwcheck.yaml"])
+def test_no_setup_hotspot(name):
+    # ESPHome's captive portal brings a firmware upload page with it.
+    text = (ROOT / "esphome" / name).read_text()
+    assert "\ncaptive_portal:" not in text
+    assert "\n  ap:" not in text
+    assert "\nimprov_serial:" in text  # Wi-Fi is set over USB instead

@@ -46,7 +46,7 @@ drivers are required:
 | Album art | `online_image`, from Home Assistant's media proxy URL |
 | Battery | `adc` |
 | Sleep | `deep_sleep` |
-| Wi-Fi setup | `improv_serial` and `captive_portal`, so the Wi-Fi password is typed into the browser during flashing and never put in a file |
+| Wi-Fi setup | `improv_serial`, so the Wi-Fi password is typed into the browser during flashing and never put in a file. (`captive_portal` was dropped in 0.9.1: its hotspot page includes a firmware upload.) |
 
 The firmware is built in this project's development sessions, flashed the
 first time over USB from a browser with [ESPHome Web](https://web.esphome.io),
@@ -143,8 +143,8 @@ Done when every control works from the knob, with only a plain text screen.
   handle at the top shows it is there), closed by swiping up or after about
   10 s. Tap a row to pick it, turn the dial to change it:
   - Brightness, kept on the knob.
-  - Wi-Fi: signal, network, IP address, and "Set up Wi-Fi again", which
-    opens the setup hotspot.
+  - Wi-Fi: signal, network, IP address. (Wi-Fi is changed over USB; no
+    setup hotspot, for security.)
   - Power: battery level and charging, screen-off time, "Sleep now". The
     side switch stays the real off switch.
   - About: firmware and ESPHome versions, uptime, MAC address.
@@ -315,3 +315,11 @@ The knob has a built-in battery, so this matters.
 - The site has an ESP Web Tools Install button using the same manifest.
 - Found while testing: the ESPHome Builder runs out of memory on a 2 GB
   Home Assistant, which is why the standard path needs no build at all.
+
+## Firmware 0.9.1 (no setup hotspot)
+
+- Removed the setup hotspot and `captive_portal`. Testing 0.9 showed
+  ESPHome's captive portal always brings its own firmware upload
+  (`ota.web_server`), so 0.8's "no web upload" didn't cover the hotspot.
+  Wi-Fi is now set and changed over USB (Improv serial). A test keeps the
+  hotspot out.

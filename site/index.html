@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A $49 volume knob for Home Assistant</title>
+<meta name="description" content="How I turned a round-screen ESP32-S3 knob from AliExpress into a volume remote for WiiM and Alexa speakers, with Home Assistant, ESPHome and Claude Code.">
+<meta property="og:title" content="A $49 volume knob for Home Assistant">
+<meta property="og:description" content="A round-screen ESP32-S3 knob as a volume remote for WiiM, Echo and Alexa groups: album art, clocks, a color ring, and open source.">
+<meta property="og:type" content="article">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0b0b; --panel: #141414; --line: #262626;
+    --text: #e8e8e8; --muted: #9a9a9a; --accent: #ffb547;
+    --measure: 40rem;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.65 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  header.hero {
+    max-width: 64rem; margin: 0 auto; padding: 4.5rem 1.5rem 2rem;
+    display: grid; grid-template-columns: 1fr auto; gap: 3rem; align-items: center;
+  }
+  .eyebrow { color: var(--accent); font-size: .78rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+  h1 { font-size: clamp(2rem, 4.6vw, 3.2rem); line-height: 1.1; letter-spacing: -.02em; margin: .6rem 0 1rem; }
+  .dek { color: var(--muted); font-size: 1.15rem; max-width: 34rem; margin: 0; }
+  .byline { color: var(--muted); font-size: .9rem; margin-top: 1.4rem; }
+  .knob { width: 260px; height: 260px; filter: drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
+  main { max-width: var(--measure); margin: 0 auto; padding: 0 1.5rem 5rem; }
+  h2 { font-size: 1.45rem; letter-spacing: -.01em; margin: 3rem 0 .6rem; }
+  h3 { font-size: 1.1rem; margin: 2rem 0 .4rem; }
+  p, li { color: #d6d6d6; }
+  strong { color: var(--text); }
+  ul { padding-left: 1.2rem; }
+  li { margin: .35rem 0; }
+  code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: .08em .35em; }
+  table { width: 100%; border-collapse: collapse; margin: 1.2rem 0; font-size: .93rem; }
+  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+  .callout { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 1rem 1.2rem; margin: 1.6rem 0; }
+  .callout p { margin: .3rem 0; }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: .6rem; align-items: center; margin: 1.6rem 0; text-align: center; font-size: .9rem; }
+  .flow .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .9rem .6rem; }
+  .flow .box b { display: block; color: var(--text); margin-bottom: .2rem; }
+  .flow .box span { color: var(--muted); font-size: .82rem; }
+  .flow .arrow { color: var(--accent); font-size: 1.2rem; }
+  .stages { list-style: none; padding: 0; margin: 1.4rem 0; border-left: 2px solid var(--line); }
+  .stages li { position: relative; padding: 0 0 1.2rem 1.4rem; margin: 0; }
+  .stages li::before { content: ""; position: absolute; left: -7px; top: .45rem; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+  .stages b { color: var(--text); }
+  .cta { display: flex; gap: .8rem; flex-wrap: wrap; margin: 1.6rem 0; }
+  .btn { display: inline-block; padding: .7rem 1.1rem; border-radius: 999px; font-weight: 600; text-decoration: none; font-size: .95rem; }
+  .btn.primary { background: var(--accent); color: #111; }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; text-align: center; padding: 2rem 1.5rem 3rem; }
+  @media (max-width: 760px) {
+    header.hero { grid-template-columns: 1fr; padding-top: 3rem; gap: 2rem; }
+    .knob { width: 210px; height: 210px; margin: 0 auto; }
+    .flow { grid-template-columns: 1fr; }
+    .flow .arrow { transform: rotate(90deg); }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div>
+    <div class="eyebrow">Home Assistant · ESPHome · December 2026</div>
+    <h1>A $49 volume knob for my WiiM and Alexa speakers</h1>
+    <p class="dek">How a round-screen ESP32-S3 knob from AliExpress became a
+    proper volume remote, with album art, clocks and a color ring, built with
+    Home Assistant and Claude Code. It's open source.</p>
+    <div class="byline">Ryan Clapp · built with Claude Code</div>
+  </div>
+  <!-- An illustration of the knob's main screen. -->
+  <svg class="knob" viewBox="0 0 360 360" role="img" aria-label="The knob's main screen: a volume arc, the speaker name, album art and the song title">
+    <defs>
+      <linearGradient id="art" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#3a2a5e"/><stop offset=".55" stop-color="#b44a5a"/><stop offset="1" stop-color="#ffb547"/>
+      </linearGradient>
+      <radialGradient id="bezel" cx=".5" cy=".4" r=".7">
+        <stop offset="0" stop-color="#4a4a4a"/><stop offset="1" stop-color="#1c1c1c"/>
+      </radialGradient>
+    </defs>
+    <circle cx="180" cy="180" r="179" fill="url(#bezel)"/>
+    <circle cx="180" cy="180" r="166" fill="#000"/>
+    <path d="M 64.7 295.3 A 163 163 0 1 1 295.3 295.3" fill="none" stroke="#1c1c1c" stroke-width="6" stroke-linecap="round"/>
+    <path d="M 64.7 295.3 A 163 163 0 0 1 180 17" fill="none" stroke="#ffb547" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="180" cy="17" r="9" fill="#fff"/>
+    <text x="180" y="62" fill="#a3a3a3" font-family="Inter, sans-serif" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle">LIVING ROOM</text>
+    <g fill="#4a4a4a"><circle cx="168" cy="76" r="2.5"/><circle cx="180" cy="76" r="2.5" fill="#fff"/><circle cx="192" cy="76" r="2.5"/></g>
+    <rect x="114" y="92" width="132" height="132" rx="12" fill="url(#art)"/>
+    <text x="180" y="252" fill="#fff" font-family="Inter, sans-serif" font-size="15" font-weight="700" text-anchor="middle">Midnight City</text>
+    <text x="180" y="272" fill="#9a9a9a" font-family="Inter, sans-serif" font-size="12" text-anchor="middle">M83</text>
+    <text x="180" y="304" fill="#ffb547" font-family="Inter, sans-serif" font-size="22" font-weight="700" text-anchor="middle">50<tspan fill="#9a9a9a" font-size="12">%</tspan></text>
+  </svg>
+</header>
+
+<main>
+
+<h2>The itch</h2>
+<p>My house has a mix of speakers: WiiM streamers driving proper amps, Echo
+speakers, and Alexa speaker groups that tie some of them together. Changing
+the volume meant finding my phone, unlocking it, and picking the right app
+for whichever speaker was playing. I wanted a knob on the coffee table: turn
+it, and the music gets louder.</p>
+
+<p>Commercial knobs exist, but they each work with one brand. Home Assistant
+already talks to all of my speakers, so the knob only needed to talk to Home
+Assistant.</p>
+
+<h2>The hardware</h2>
+<p>I ordered a <strong>GUITION JC3636K518C-I-YR1</strong> from AliExpress,
+listed as a "1.85-inch knob screen ESP32-S3 development board", for about
+<strong>$49 delivered</strong>. It's the same board Waveshare sells as the
+ESP32-S3-Knob-Touch-LCD-1.8, and it's a lot of hardware for the money:</p>
+
+<table>
+  <tr><th>Part</th><th>What it is</th></tr>
+  <tr><td>Brain</td><td>ESP32-S3 with 8 MB PSRAM and 16 MB flash, Wi-Fi</td></tr>
+  <tr><td>Screen</td><td>Round 360 × 360 touch display under the dial</td></tr>
+  <tr><td>Dial</td><td>30 detents per turn, in a heavy metal case</td></tr>
+  <tr><td>Feel</td><td>A DRV2605 haptic motor for clicks and buzzes</td></tr>
+  <tr><td>Power</td><td>A built-in battery, USB-C charging, a side power switch</td></tr>
+</table>
+
+<h2>The design: a simple knob, a smart Home Assistant</h2>
+<p>The most important decision came first: <strong>the knob knows nothing
+about speakers.</strong> It reports what your hand does, and draws what it's
+told to draw. All the speaker logic lives in a Home Assistant blueprint.</p>
+
+<div class="flow" aria-label="The knob sends events to a Home Assistant blueprint, which controls the speakers and sends status back to the knob">
+  <div class="box"><b>Knob</b><span>ESPHome firmware: dial, touch, screen</span></div>
+  <div class="arrow">⇄</div>
+  <div class="box"><b>Blueprint</b><span>Home Assistant automation</span></div>
+  <div class="arrow">⇄</div>
+  <div class="box"><b>Speakers</b><span>WiiM, Echo, Alexa groups, Spotify…</span></div>
+</div>
+
+<p>The knob fires one event per gesture: <code>rotate</code> with a number of
+clicks, <code>press</code>, <code>next_track</code>, <code>long_press</code>
+and so on. The blueprint changes the speakers, then calls back to the knob
+with what to show: the speaker's name, its volume, the song and the album art.
+That means a new kind of speaker never needs a firmware update, and the
+blueprint can be tested on Home Assistant's own engine, which it is: 24 tests
+run on every change.</p>
+
+<h2>How it came together</h2>
+<p>I built it in stages, each ending with something to try on the knob.</p>
+
+<ul class="stages">
+  <li><b>Stage 0, first look.</b> Charge it, poke at the factory firmware,
+  check which chip the computer sees. (Surprise: there are two. Flipping the
+  USB-C plug switches between them.)</li>
+  <li><b>Stage 1, hardware check.</b> A test firmware that shows every input
+  on screen. It found that the dial isn't a normal rotary encoder: each click
+  is a single pulse on one of two pins. And that Wi-Fi through a metal case is
+  weak, around −80 dBm a room from the router.</li>
+  <li><b>Stage 2, controls.</b> Every gesture working through Home
+  Assistant, with a plain text screen. The WiiM followed each click within
+  30 ms. The Echos took about five seconds to report their new volume.</li>
+  <li><b>Stage 3, the real screen.</b> A volume arc, album art, scrolling
+  titles, a speaker list, a settings screen, analog and digital idle clocks,
+  and a touch color ring to change the accent color.</li>
+</ul>
+
+<h3>Things I learned</h3>
+<ul>
+  <li><strong>Never replay a backlog of clicks.</strong> An Echo group can take
+  a second per volume change. If the knob sends every click, the volume keeps
+  climbing long after you stop. Instead the knob adds clicks up and sends one
+  turn every 200 ms, and the blueprint drops turns that arrive while the
+  speakers are still catching up.</li>
+  <li><strong>Keep group balance.</strong> Setting a group's volume puts every
+  speaker at one level. Stepping each speaker by the same amount keeps the
+  porch quieter than the living room.</li>
+  <li><strong>The first touch should only wake the screen.</strong> Otherwise
+  reaching for a dark knob pauses your music.</li>
+  <li><strong>Fonts need anti-aliasing switched on.</strong> ESPHome draws
+  fonts with hard 1-bit edges unless you ask for <code>bpp: 4</code>. The
+  difference is night and day.</li>
+  <li><strong>Album art just works</strong> through Home Assistant's media
+  proxy: the knob downloads the JPEG and scales it to 172 px.</li>
+  <li><strong>The Echo lag wasn't the knob's fault.</strong> Alexa Media
+  Player waited for Amazon to confirm before showing a new volume. I sent
+  three changes upstream: group members, idle Echo volumes, and showing a new
+  volume at once.</li>
+</ul>
+
+<h2>Working with Claude Code</h2>
+<p>I built this with Claude Code, Anthropic's coding agent. We wrote and
+tested the blueprint while the knob was in the mail, and once it arrived,
+the firmware went from first boot to album art and clocks in a single long
+session. The split worked well: I held the knob, tried things
+and sent photos of the screen; Claude wrote the firmware, the blueprint and
+the tests, built the firmware on my Mac and flashed it to the knob over
+Wi-Fi in about 20 seconds a time.</p>
+
+<p>A few moments that stood out:</p>
+<ul>
+  <li>When the knob didn't respond, Claude read the automation traces straight
+  from Home Assistant and found the cause, rather than guessing.</li>
+  <li>For the redesign, it mocked up every screen on a design canvas first,
+  one typeface (Inter), one accent color, a thinner arc, bigger art, so we
+  could agree on the look before any firmware changed.</li>
+  <li>When the screen stayed dark after the battery ran flat, it traced the
+  cause to the backlight restoring its "off" state while the firmware thought
+  the screen was awake, and fixed it in a few lines.</li>
+  <li>Before sharing, it ran a code and security review, and the findings were
+  real. A blueprint queue could drop knob turns during playback, and anyone on
+  the network (or near the knob's setup hotspot) could have flashed new
+  firmware. Both are fixed, and the firmware's touch, battery and color logic
+  now has its own unit tests.</li>
+</ul>
+
+<div class="callout">
+  <p><strong>Is it safe?</strong> The knob has no internet ports and no cloud.
+  Since firmware 0.8 there's no web page to upload firmware through, and once
+  you adopt it in Home Assistant's ESPHome Builder it gets its own encryption
+  key. The <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
+  have the details.</p>
+  <p><strong>Can I go back?</strong> Yes. Back up the factory firmware first;
+  it takes two minutes. The ESP32-S3 can't be bricked by a firmware install.
+  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">The restore guide</a>
+  covers backing up, going back and recovering.</p>
+</div>
+
+<h2>What it does today</h2>
+<table>
+  <tr><th>Do</th><th>And</th></tr>
+  <tr><td>Turn</td><td>Volume, keeping a group's balance</td></tr>
+  <tr><td>Tap the art</td><td>Play or pause</td></tr>
+  <tr><td>Tap an edge</td><td>Skip back or forward</td></tr>
+  <tr><td>Hold, or swipe sideways</td><td>Next speaker or group</td></tr>
+  <tr><td>Swipe up</td><td>Pick from the speaker list</td></tr>
+  <tr><td>Swipe down</td><td>Settings: brightness, clicks, clock face, Wi-Fi saver, accent color, About</td></tr>
+  <tr><td>Leave it</td><td>An analog or digital clock, then the screen sleeps</td></tr>
+</table>
+<p>It shows whatever is playing: Spotify, Amazon Music on an Echo, or any
+source on a WiiM.</p>
+
+<h2>What's next, and how you can help</h2>
+<p>Battery and power come next: deep sleep, a screen timeout setting,
+brightness that follows the sun. After that, maybe a playback visualizer.</p>
+<p>I'd love to hear from people with other speakers (Sonos, Cast, Music
+Assistant) and other knobs. Bug reports, battery measurements and pull
+requests are all welcome.</p>
+
+<div class="cta">
+  <a class="btn primary" href="https://github.com/rclapp/ha-volume-knob">Get it on GitHub</a>
+  <a class="btn ghost" href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/HOW_IT_WORKS.md">How it works</a>
+  <a class="btn ghost" href="https://github.com/rclapp/ha-volume-knob/blob/main/CONTRIBUTING.md">Contribute</a>
+</div>
+
+<p style="color:var(--muted);font-size:.9rem">Thanks to Lutz's Rotary Remote
+project on the same knob, whose notes on volume handling, touch and battery
+shaped a lot of this, and to the ESPHome, LVGL and Alexa Media Player
+projects.</p>
+
+</main>
+
+<footer>
+  Ryan Clapp · <a href="https://github.com/rclapp/ha-volume-knob">rclapp/ha-volume-knob</a> · MIT licensed · Built with Claude Code
+</footer>
+
+</body>
+</html>

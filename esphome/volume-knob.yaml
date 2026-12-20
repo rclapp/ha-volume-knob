@@ -47,7 +47,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.7"
+    version: "0.7.1"
   includes:
     - knob_wifi.h
     - knob_theme.h
@@ -699,7 +699,10 @@ light:
     id: backlight
     name: Backlight
     output: backlight_pwm
-    restore_mode: RESTORE_DEFAULT_ON
+    # Keep the saved brightness but always start lit: if the knob restarted
+    # while the screen was asleep, it would otherwise stay dark and a touch
+    # would not wake it.
+    restore_mode: RESTORE_AND_ON
     default_transition_length: 0s
 
 # Display: ST77916, 360 x 360, quad SPI.

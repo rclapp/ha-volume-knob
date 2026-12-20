@@ -1,7 +1,9 @@
 # Development plan
 
-Status, December 2026: the Home Assistant blueprint is a tested draft. The
-knob has arrived; the firmware (ESPHome) starts with stage 0 below.
+Status, 20 December 2026: stages 0 to 3 are done and in daily use
+(firmware 0.8). Reviewed for code and security before sharing; see
+[the review](reviews/2026-12-20-review.md). Stage 4 (battery and power) is
+next.
 
 ## Hardware
 
@@ -290,3 +292,12 @@ The knob has a built-in battery, so this matters.
 - Rotary Remote's documentation includes a 3D-printable battery base, 66 mm
   across, screwed under the knob. Ours has its battery built in, so a stand
   or wall mount is more likely to be useful.
+
+## Firmware 0.8 (review)
+
+- No web page or web upload; `dashboard_import` so the knob can be adopted
+  with its own keys. See [Security](SECURITY.md).
+- Gesture, battery, settings-layout and color logic moved to
+  `knob_logic.h`, with native unit tests.
+- Blueprint ignores position-only player updates (they could push out
+  knob turns).

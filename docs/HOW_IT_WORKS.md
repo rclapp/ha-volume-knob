@@ -1,0 +1,179 @@
+# How it works
+
+## The parts
+
+```mermaid
+flowchart LR
+  subgraph Knob["Knob (ESPHome firmware)"]
+    D[Dial] --> F[Gestures and screens]
+    T[Touch screen] --> F
+    F --> S[Screen: LVGL]
+  end
+  subgraph HA[Home Assistant]
+    B[Blueprint automation]
+    H[(Text helper:<br/>selected speaker)]
+    M[Media players:<br/>WiiM, Echo, Spotify...]
+  end
+  F -- "esphome.volume_knob event" --> B
+  B -- "show_status action" --> S
+  B <--> H
+  B -- "volume_set, play/pause, skip" --> M
+  M -- "state changes" --> B
+  S -. "album art over HTTP" .-> HA
+```
+
+There are three pieces, and the knob itself knows nothing about speakers:
+
+1. **The firmware** (`esphome/volume-knob.yaml`) reads the dial and the
+   touch screen, works out gestures, and fires one Home Assistant event per
+   input. It draws whatever Home Assistant tells it to show.
+2. **The blueprint** (`blueprints/automation/volume_knob.yaml`) receives the
+   events, changes the speakers, remembers the selected speaker in a Text
+   helper, and sends the knob its status after every change.
+3. **Home Assistant's media players** do the work: any player that supports
+   `media_player.volume_set` works.
+
+Keeping the speaker logic in Home Assistant means the knob never needs a
+firmware update to support a new speaker, and the blueprint can be tested
+on Home Assistant's own engine.
+
+## The event protocol
+
+The knob fires `esphome.volume_knob` with an `action`. Home Assistant adds
+the knob's `device_id`, which the blueprint uses to ignore other knobs.
+
+| `action` | Other data | Sent when | The blueprint |
+| --- | --- | --- | --- |
+| `rotate` | `steps`: clicks, negative to turn down | The dial turns (added up, at most every 200 ms) | Steps every speaker's volume |
+| `press` | | Tap on the album art | Play or pause |
+| `next_track` / `previous_track` | | Tap on the right / left edge | Skip |
+| `long_press` | | Hold 0.6 s (with a buzz) | Next speaker or group |
+| `next_target` / `previous_target` | | Swipe left / right | Next / previous speaker or group |
+| `select_target` | `index`, from 0 | Tap a speaker in the list | That speaker or group |
+| `refresh` | | The knob connects to Home Assistant | Just sends the status |
+
+After every change, and whenever a watched player changes, the blueprint
+calls the knob's `esphome.<name>_show_status` action with the selected
+speaker's name and position, the whole speaker list, its volume (0–100,
+the average for a group, or -1), whether it's playing, and the title,
+artist and album art path.
+
+## Volume
+
+- **Detents are added up.** The dial has 30 detents per turn. The knob adds
+  them up and sends one `rotate` about every 200 ms, so a fast spin is one
+  event, not thirty.
+- **Never replay a backlog.** The blueprint runs one turn with at most one
+  waiting and drops the rest. An Echo group can take over a second per
+  change; replaying every detent would keep the volume moving after you
+  stop.
+- **Groups keep their balance.** For a speaker group, each speaker steps by
+  the same amount from its own level, and speakers that land on the same
+  level share one call. A group-wide volume set (as Spotify does) would put
+  every speaker at one level.
+- **Volume overrides** let a speaker's volume go through another entity:
+  for example a WiiM's Alexa entity through its WiiM entity, which responds
+  in about 30 ms rather than seconds.
+- **The screen shows the volume Home Assistant reports,** not a guess.
+
+## Now playing
+
+The **Now playing source** input decides whose song is shown and which
+player play, pause and skip go to:
+
+| Source | Shows and controls |
+| --- | --- |
+| Always the player above | The chosen player, for example Spotify. |
+| Follow the selected speaker | The selected speaker or group (or a member, or its volume override) if it's playing; else the chosen player if it's playing; else a paused one with a song. |
+| Whatever is playing | The chosen player if it's playing, else any speaker, group member or override that is; else a paused one with a song. |
+
+Album art comes from the player's `entity_picture`, through Home
+Assistant's media proxy. The knob fetches it from `ha_url` (set when the
+firmware is built), decodes the JPEG and scales it to 172 × 172.
+
+## The screens
+
+| Screen | Shows | Gestures |
+| --- | --- | --- |
+| Main | Volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint that becomes the volume number for 3 s while the volume changes. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
+| Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
+| Settings | Brightness, Click on turn, Clock face, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Accent color or About to open them; swipe up to go back. |
+| Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
+| About | Network, signal, IP address, battery, firmware, uptime, credits. | Tap or swipe up to go back. |
+| Clock | Analog or digital, with the date and the speaker's name and volume. | Any touch or turn goes back to the main screen and does nothing else. |
+
+**Idle:** menus close after 15 s. The clock replaces the main screen after
+5 s idle when nothing is playing, or 30 s when something is; music starting
+brings the main screen back. The screen turns off after 2 minutes. The
+first touch or click on a dark screen only wakes it. These times are
+substitutions at the top of the firmware config.
+
+**Settings are kept across restarts:** brightness, click on turn, clock
+face, Wi-Fi saver and accent color.
+
+## The firmware, inside
+
+- **ESPHome 2026.12** with LVGL 9 for the screen; no custom drivers. The
+  display is the ST77916 (driven as `mipi_spi` model `JC3636W518V2`),
+  touch the CST816, haptics a DRV2605.
+- **Gestures are worked out in the firmware,** not with LVGL buttons, so
+  one touch only ever sends one event.
+- **The pure logic** (gesture classification, the main-screen tap zones,
+  the settings row hit-test, the battery curve, Wi-Fi quality and the
+  accent color maths) is in `esphome/knob_logic.h`, with C++ unit tests in
+  `tests/native/` that run on a computer.
+- **The dial isn't a quadrature encoder:** each detent is one pulse on one
+  of two pins (clockwise GPIO 8, anticlockwise GPIO 7).
+- **Battery level** comes from the system voltage (a 1:2 divider on
+  GPIO 1) through a LiPo curve; over about 4.35 V means USB power.
+
+See the [development plan](DEVELOPMENT_PLAN.md) for the full pin map and
+how each stage was tested.
+
+## Requirements
+
+| | Minimum | Tested with |
+| --- | --- | --- |
+| Knob | GUITION JC3636K518C-I-YR1 or Waveshare ESP32-S3-Knob-Touch-LCD-1.8 | JC3636K518C-I-YR1 |
+| Home Assistant | 2024.10 (blueprint) | 2026.12 |
+| ESPHome (to build) | 2026.12.0 | 2026.12.1 |
+| Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
+| Alexa groups | Alexa Media Player with `speaker_group_members` (PR #3886) | AMP fork branch `test/knob-combined` |
+| Network | The knob must reach Home Assistant over HTTP for album art | |
+
+## Limits
+
+Known limits, roughly in order of how much you'd notice them:
+
+- **Wi-Fi is weak in the metal case:** about −80 dBm a room away from the
+  router. It works, but keep the knob within reasonable range. Wi-Fi saver
+  saves battery but can make a weak link less reliable.
+- **Battery life isn't measured yet,** and there's no deep sleep: the screen
+  turns off after 2 minutes but Wi-Fi stays on. Expect to charge it often,
+  or keep it on USB. The battery level is an estimate from the voltage.
+- **Echo volume shows about 5 s late,** and an Alexa group is one speaker,
+  until the Alexa Media Player changes above are released.
+- **Album art must be JPEG,** as Spotify's is. Other formats show the
+  placeholder.
+- **Text is Latin-only:** titles in other scripts show missing characters.
+- **Up to 8 position dots;** more speakers still work, in the list.
+- **The dial doesn't press;** presses come from the touch screen.
+- **Turns while Home Assistant is disconnected are dropped,** on purpose,
+  with a "Not connected" message.
+- **Volume overrides aren't watched:** if a speaker's volume changes only
+  on its override entity, the screen catches up on the next change.
+- **One knob per automation.** For a second knob, make a second helper and
+  automation.
+- **`ha_url` is set at build time.** If `homeassistant.local` doesn't
+  resolve on your network, set your Home Assistant's IP address in your
+  adopted config.
+
+## Troubleshooting
+
+| Problem | Try |
+| --- | --- |
+| "No speakers yet" in the list | Set **Knob ESPHome name** in the automation, and check the automation's traces. Re-import the blueprint if you just updated it (GitHub can serve the old file for about 5 minutes). |
+| Album art never shows | Set `ha_url` to your Home Assistant's IP address and rebuild. |
+| "Not connected" | The knob isn't connected to Home Assistant: check the ESPHome integration, and Wi-Fi signal under Settings → About. |
+| Screen stays dark after a restart | Firmware 0.7.1 and later always start lit. Touch or turn to wake. |
+| Turning does nothing | Check the automation is on and its **Knob** is this device. |

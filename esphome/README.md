@@ -1,72 +1,76 @@
 # Knob firmware (ESPHome)
 
-> [!WARNING]
-> **Draft.** Stage 2: the controls work through Home Assistant, with a
-> plain text screen.
-
-## Stage 2: controls
-
-`volume-knob.yaml` fires `esphome.volume_knob` events for the blueprint
-(see the event table in the [main README](../README.md)) and shows what the
-blueprint sends back. Install it like the hardware check below, with
-`volume-knob.factory.bin`, or update a knob already on Wi-Fi with
-`volume-knob.ota.bin` from its web page.
-
-| Do | Sends |
+| File | What it is |
 | --- | --- |
-| Turn the dial | `rotate`, the clicks added up, about every 200 ms |
-| Tap the middle | `press` (play or pause) |
-| Hold for 0.6 s | `long_press` (next speaker or group), with a click from the vibration motor |
-| Swipe left / right | `next_target` / `previous_target` |
-| Tap the left / right edge | `previous_track` / `next_track` |
+| `volume-knob.yaml` | The firmware. Shared: no secrets in it. |
+| `knob_logic.h` | Pure logic (gestures, battery, settings layout, colors), unit-tested in `../tests/native`. |
+| `knob_theme.h` | The accent color as an LVGL color. |
+| `knob_wifi.h` | Switches Wi-Fi power saving at run time. |
+| `volume-knob-hwcheck.yaml` | A test build that shows every input on screen, for checking a new knob. |
 
-The bottom line of the screen shows the last event sent, for testing.
+Before the first install, **back up the factory firmware**: see
+[Backing up and restoring](../docs/RESTORE.md).
 
-## Stage 1: hardware check
+## Install the prebuilt firmware
 
-`volume-knob-hwcheck.yaml` is a test build. It shows every input on the
-knob's screen, so each pin can be confirmed before the real firmware.
+GitHub builds both configs on every push to `main` and attaches them to the
+[**Latest knob firmware**](https://github.com/rclapp/ha-volume-knob/releases/tag/firmware-latest)
+release:
 
-### Flash it
+- `volume-knob.factory.bin`: for the first install over USB, from
+  [ESPHome Web](https://web.esphome.io) in Chrome or Edge.
+- `volume-knob.ota.bin`: the same firmware for updates.
 
-You need a computer with Chrome or Edge and a USB-A to USB-C cable.
+The main [README](../README.md#install) has the steps. After the first
+install, **adopt** the knob in Home Assistant's ESPHome Builder: it gives
+your knob its own encryption key and update password, and from then on you
+update it from the Builder. See [Security](../docs/SECURITY.md).
 
-1. Download `volume-knob-hwcheck.factory.bin` from the
-   **Latest knob firmware** pre-release on the repo's **Releases** page.
-   GitHub builds it automatically from `main`.
-2. Open [ESPHome Web](https://web.esphome.io) and plug in the knob.
-3. Click **Connect** and pick the knob's port. It must say **ESP32-S3**. If
-   it says ESP32, unplug, flip the USB-C plug over and try again.
-4. Click **Install**, choose the downloaded `.bin` file, and wait for it to
-   finish. This replaces the factory firmware.
-5. When asked, choose your Wi-Fi network and enter its password. It goes
-   straight to the knob, nowhere else. If the prompt doesn't appear, join
-   the knob's **Volume Knob Setup** Wi-Fi network from a phone instead and
-   pick your network there.
-6. Home Assistant should then offer to add **Volume Knob** under
-   **Settings → Devices & services**.
+## Build it yourself
 
-If **Connect** finds nothing, hold the knob's boot button (if it has one)
-while plugging it in, then try again.
+```bash
+pip install esphome==2026.12.1
+esphome compile esphome/volume-knob.yaml
+```
 
-### What to check
+The first build downloads the toolchain and takes several minutes; later
+builds take about a minute. Settings you may want to change, as
+substitutions in your own config or with `-s` on the command line:
+
+| Substitution | Default | Meaning |
+| --- | --- | --- |
+| `ha_url` | `http://homeassistant.local:8123` | Where the knob fetches album art. Use an IP address if `.local` names don't resolve on your network. |
+| `clock_idle_timeout` | `5` | Seconds idle before the clock shows, when nothing is playing. |
+| `clock_timeout` | `30` | The same, when something is playing. |
+| `screen_timeout` | `120` | Seconds idle before the screen turns off. |
+| `menu_timeout` | `15` | Seconds before the list and settings close. |
+| `author` | `Ryan Clapp` | Shown on the About screen. |
+
+For a knob of your own, keep keys out of the shared file: put them in
+`secrets.yaml` and a `*.local.yaml` that includes `volume-knob.yaml` (both
+git-ignored). [Security](../docs/SECURITY.md#building-from-source) has an
+example. Then:
+
+```bash
+esphome -s ha_url http://192.168.1.10:8123 run esphome/my-knob.local.yaml
+```
+
+`run` builds and uploads over Wi-Fi (about 20 s), or over USB if the knob
+is plugged in.
+
+## Hardware check build
+
+`volume-knob-hwcheck.yaml` shows the dial count, touch position, battery
+voltage and colour test arcs, so each part of a new knob can be checked
+before the real firmware. Flash `volume-knob-hwcheck.factory.bin` the same
+way.
 
 | On the screen | Try | Expect |
 | --- | --- | --- |
-| Coloured arcs | Look | Red top left, green top right, blue at the bottom. Wrong colours or positions mean a display setting to fix. |
-| White ring | Look | An even circle just inside the edge, not cut off on one side. |
-| Dial | Turn one click each way | The number changes by 1 per click (note if it is 2 or 4), up clockwise. The yellow arc follows. |
-| Touch | Touch the four edges and the centre | The numbers run 0 to 359: left to right for the first, top to bottom for the second. Note any that are swapped or reversed. |
+| Coloured arcs | Look | Red top left, green top right, blue at the bottom. |
+| White ring | Look | An even circle just inside the edge. |
+| Dial | Turn one click each way | The number changes by 1 per click, up clockwise. |
+| Touch | Touch the four edges and the centre | x and y run 0 to 359, left to right and top to bottom. |
 | Tap me | Tap it | The count goes up. |
-| Button | Press the dial down, and any button on the case | Note whether anything says pressed. |
-| Battery | Unplug, then plug in | Without USB about 3.6 to 4.2 V; with USB it shows (USB). |
-| Backlight | In Home Assistant, change the Backlight brightness | The screen dims and brightens. |
-| IP address | After Wi-Fi setup | The knob's address on your network. |
-
-Report what you see, with a photo of the screen if anything looks off.
-
-### Later updates
-
-Once the knob is on Wi-Fi, a new build can be uploaded from the knob's own
-web page: open its IP address in a browser, use **OTA Update**, and choose
-the `.ota.bin` file from the same release.
+| Battery | Unplug, then plug in | About 3.6 to 4.2 V on battery; (USB) on USB. |
+| Backlight | Change its brightness in Home Assistant | The screen dims and brightens. |

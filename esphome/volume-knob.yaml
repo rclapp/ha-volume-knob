@@ -90,6 +90,8 @@ api:
             id(target_count_g) = target_count;
             id(target_names_g) = target_names;
             id(target_name_g) = target_name;
+            if (volume != id(volume_g) && id(volume_g) >= 0 && volume >= 0)
+              id(show_volume)->execute();
             id(volume_g) = volume;
             bool was_playing = id(playing_g);
             id(playing_g) = playing;
@@ -243,6 +245,11 @@ globals:
   - id: playing_g
     type: bool
     initial_value: "false"
+  # When the volume number was last shown. It shows while the volume
+  # changes, then gives way to the speaker-list hint.
+  - id: volume_shown_ms
+    type: uint32_t
+    initial_value: "0"
   - id: target_index_g
     type: int
     initial_value: "0"
@@ -327,6 +334,13 @@ script:
           id(haptic).write_byte(0x04, effect);
           id(haptic).write_byte(0x05, 0x00);
           id(haptic).write_byte(0x0C, 0x01);  // go
+  # Show the volume number in place of the speaker-list hint for 3 s.
+  - id: show_volume
+    then:
+      - lambda: |-
+          id(volume_shown_ms) = millis();
+          lv_obj_remove_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN);
   - id: wake_screen
     then:
       - lambda: "id(screen_off) = false;"
@@ -527,6 +541,7 @@ script:
           switch (id(ui_mode)) {
             case 0:
               id(pending_steps) += step;
+              id(show_volume)->execute();
               if (id(detent_click)) id(haptic_play)->execute(false, 1);
               break;
             case 1: {
@@ -747,6 +762,12 @@ interval:
   # Turns while Home Assistant isn't connected are dropped.
   - interval: 200ms
     then:
+      - lambda: |-
+          if (!lv_obj_has_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN) &&
+              millis() - id(volume_shown_ms) > 3000) {
+            lv_obj_add_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN);
+          }
       - if:
           condition:
             lambda: "return id(pending_steps) != 0;"
@@ -831,35 +852,43 @@ text_sensor:
       id: ip_addr
       name: IP address
 
-# Inter for all text; Montserrat (built in) only for the symbols.
+# Inter for all text; Montserrat (built in) only for the symbols. bpp 4
+# gives anti-aliased edges (ESPHome's default of 1 looks jagged).
 font:
   - file: "gfonts://Inter@600"
     id: inter_12b
     size: 12
+    bpp: 4
     glyphsets: [GF_Latin_Core]
   - file: "gfonts://Inter@400"
     id: inter_14
     size: 14
+    bpp: 4
     glyphsets: [GF_Latin_Core]
   - file: "gfonts://Inter@400"
     id: inter_16
     size: 16
+    bpp: 4
     glyphsets: [GF_Latin_Core]
   - file: "gfonts://Inter@600"
     id: inter_17b
     size: 17
+    bpp: 4
     glyphsets: [GF_Latin_Core]
   - file: "gfonts://Inter@400"
     id: inter_18
     size: 18
+    bpp: 4
     glyphsets: [GF_Latin_Core]
   - file: "gfonts://Inter@600"
     id: inter_26b
     size: 26
+    bpp: 4
     glyphs: "0123456789-"
   - file: "gfonts://Inter@300"
     id: inter_88l
     size: 88
+    bpp: 4
     glyphs: "0123456789:-"
 
 lvgl:
@@ -1038,8 +1067,11 @@ lvgl:
             text_color: 0xA3A3A3
             text_font: inter_14
             text: ""
-        # Volume number, with a smaller grey "%".
+        # Volume number, with a smaller grey "%". Shown while the volume
+        # changes; the speaker-list hint below takes its place after 3 s.
         - obj:
+            id: volume_box
+            hidden: true
             align: TOP_MID
             y: 303
             width: SIZE_CONTENT
@@ -1067,6 +1099,32 @@ lvgl:
                   pad_bottom: 4
                   text: "%"
                   hidden: true
+        # Swipe up for the speaker list.
+        - obj:
+            id: swipe_hint
+            align: TOP_MID
+            y: 302
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_cross: CENTER
+              pad_row: 2
+            widgets:
+              - label:
+                  text_color: 0x6E6E6E
+                  text_font: montserrat_12
+                  text: "\uF077"
+              - label:
+                  text_color: 0x8A8A8A
+                  text_font: montserrat_20
+                  text: "\uF028"
         - label:
             id: toast_label
             align: CENTER

@@ -37,6 +37,8 @@ substitutions:
   clock_timeout: "30"
   screen_timeout: "120"
   menu_timeout: "15"
+  # Shown on the About screen (Settings → About).
+  author: "Ryan Clapp"
 
 esphome:
   name: ${name}
@@ -45,7 +47,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.5"
+    version: "0.6"
   includes:
     - knob_wifi.h
   on_boot:
@@ -218,7 +220,7 @@ globals:
   - id: touch_y
     type: int
     initial_value: "0"
-  # 0 main screen, 1 speaker list, 2 settings, 3 clock.
+  # 0 main screen, 1 speaker list, 2 settings, 3 clock, 4 about.
   - id: ui_mode
     type: int
     initial_value: "0"
@@ -383,6 +385,17 @@ script:
           id(settings_row) = 0;
       - script.execute: refresh_settings
       - lvgl.page.show: settings_page
+  - id: open_about
+    then:
+      - lambda: "id(ui_mode) = 4;"
+      - script.execute: refresh_settings
+      - lvgl.page.show: about_page
+  # Back from About to Settings, with the About row still picked.
+  - id: back_to_settings
+    then:
+      - lambda: "id(ui_mode) = 2;"
+      - script.execute: refresh_settings
+      - lvgl.page.show: settings_page
   - id: close_menu
     then:
       - lambda: "id(ui_mode) = 0;"
@@ -503,6 +516,8 @@ script:
           else snprintf(buf, sizeof(buf), "%s \u00B7 %d dBm",
                         rssi > -67 ? "Good" : rssi > -75 ? "Fair" : "Weak", (int) rssi);
           lv_label_set_text(id(wifi_val), buf);
+          lv_label_set_text(id(ssid_val), id(ssid_txt).state.empty() ? "--" : id(ssid_txt).state.c_str());
+          lv_label_set_text(id(ip_val), id(ip_addr).state.empty() ? "--" : id(ip_addr).state.c_str());
           float v = id(battery_voltage).state;
           // Battery level from the system voltage (see the development plan).
           static const float pts[][2] = {{3.30f, 0}, {3.50f, 5}, {3.65f, 15},
@@ -525,11 +540,13 @@ script:
           else snprintf(buf, sizeof(buf), "%d%%", pct);
           lv_label_set_text(id(battery_val), buf);
           int up = (int) id(uptime_s).state;
-          snprintf(buf, sizeof(buf), "%s \u00B7 up %dh %02dm",
-                   ESPHOME_PROJECT_VERSION, up / 3600, (up / 60) % 60);
-          lv_label_set_text(id(version_val), buf);
-          lv_obj_t *rows[] = {id(set_row0), id(set_row1), id(set_row2), id(set_row3)};
-          for (int i = 0; i < 4; i++)
+          lv_label_set_text(id(version_val), ESPHOME_PROJECT_VERSION);
+          if (up >= 86400) snprintf(buf, sizeof(buf), "%dd %dh", up / 86400, (up / 3600) % 24);
+          else snprintf(buf, sizeof(buf), "%dh %02dm", up / 3600, (up / 60) % 60);
+          lv_label_set_text(id(uptime_val), buf);
+          lv_obj_t *rows[] = {id(set_row0), id(set_row1), id(set_row2), id(set_row3),
+                              id(set_row4)};
+          for (int i = 0; i < 5; i++)
             lv_obj_set_style_border_color(
                 rows[i], lv_color_hex(i == id(settings_row) ? 0xFFB547 : 0x161616), 0);
   # Flip one of the on/off settings rows (1 click, 2 clock face, 3 Wi-Fi saver).
@@ -719,12 +736,17 @@ touchscreen:
               // Rows start at y 64, 112, 160 and 208 and are 44 tall.
               // A tap picks the row; on an on/off row it also flips it.
               int r = (id(touch_y0) - 62) / 48;
-              if (id(touch_y0) >= 62 && r >= 0 && r < 4) {
+              if (id(touch_y0) >= 62 && r >= 0 && r < 5) {
                 id(settings_row) = r;
+                if (r == 4) { id(open_about)->execute(); return; }
                 if (r > 0) id(toggle_setting)->execute(r);
               }
               id(refresh_settings)->execute();
             }
+            return;
+          }
+          if (id(ui_mode) == 4) {  // about: a swipe up or a tap goes back
+            if (up || tap) id(back_to_settings)->execute();
             return;
           }
 
@@ -843,13 +865,13 @@ interval:
           uint32_t idle = millis() - id(last_input_ms);
           uint32_t clock_after =
               (id(playing_g) ? ${clock_timeout} : ${clock_idle_timeout}) * 1000UL;
-          if ((id(ui_mode) == 1 || id(ui_mode) == 2) && idle > ${menu_timeout} * 1000UL) {
+          if (id(ui_mode) >= 1 && id(ui_mode) != 3 && idle > ${menu_timeout} * 1000UL) {
             id(close_menu)->execute();
           } else if (idle > ${screen_timeout} * 1000UL) {
             id(sleep_screen)->execute();
           } else if (id(ui_mode) == 0 && idle > clock_after) {
             id(open_clock)->execute();
-          } else if (id(ui_mode) == 2) {
+          } else if (id(ui_mode) == 2 || id(ui_mode) == 4) {
             id(refresh_settings)->execute();
           } else if (id(ui_mode) == 3) {
             id(update_clock)->execute();
@@ -879,6 +901,8 @@ text_sensor:
     ip_address:
       id: ip_addr
       name: IP address
+    ssid:
+      id: ssid_txt
 
 # Inter for all text; Montserrat (built in) only for the symbols. bpp 4
 # gives anti-aliased edges (ESPHome's default of 1 looks jagged).
@@ -1314,12 +1338,73 @@ lvgl:
                       bg_color: 0xFFB547
                   knob:
                     bg_color: 0x000000
-        - label: {align: TOP_LEFT, x: 74, y: 262, styles: info_key, text: "Wi-Fi"}
-        - label: {id: wifi_val, align: TOP_RIGHT, x: -74, y: 262, styles: info_val, text: ""}
-        - label: {align: TOP_LEFT, x: 74, y: 284, styles: info_key, text: "Battery"}
-        - label: {id: battery_val, align: TOP_RIGHT, x: -74, y: 284, styles: info_val, text: ""}
-        - label: {align: TOP_LEFT, x: 74, y: 306, styles: info_key, text: "Version"}
-        - label: {id: version_val, align: TOP_RIGHT, x: -74, y: 306, styles: info_val, text: ""}
+        - obj:
+            id: set_row4
+            align: TOP_MID
+            y: 256
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "About"
+              - label:
+                  align: RIGHT_MID
+                  x: -20
+                  text_font: montserrat_12
+                  text_color: 0x8A8A8A
+                  text: "\uF054"
+
+    # Settings → About. A tap or a swipe up goes back.
+    - id: about_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            align: TOP_MID
+            y: 44
+            styles: eyebrow
+            text: "ABOUT"
+        - label: {align: TOP_LEFT, x: 64, y: 74, styles: info_key, text: "Network"}
+        - label: {id: ssid_val, align: TOP_RIGHT, x: -64, y: 74, width: 130, text_align: RIGHT, long_mode: DOT, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 64, y: 98, styles: info_key, text: "Signal"}
+        - label: {id: wifi_val, align: TOP_RIGHT, x: -64, y: 98, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 64, y: 122, styles: info_key, text: "IP address"}
+        - label: {id: ip_val, align: TOP_RIGHT, x: -64, y: 122, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 64, y: 146, styles: info_key, text: "Battery"}
+        - label: {id: battery_val, align: TOP_RIGHT, x: -64, y: 146, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 64, y: 170, styles: info_key, text: "Firmware"}
+        - label: {id: version_val, align: TOP_RIGHT, x: -64, y: 170, styles: info_val, text: ""}
+        - label: {align: TOP_LEFT, x: 64, y: 194, styles: info_key, text: "Uptime"}
+        - label: {id: uptime_val, align: TOP_RIGHT, x: -64, y: 194, styles: info_val, text: ""}
+        - obj:
+            align: TOP_MID
+            y: 226
+            width: 40
+            height: 1
+            bg_color: 0x333333
+            bg_opa: COVER
+            border_width: 0
+        - label:
+            align: TOP_MID
+            y: 240
+            text_font: inter_16
+            text_color: 0xFFFFFF
+            text: "Made by ${author}"
+        - label:
+            align: TOP_MID
+            y: 264
+            text_font: inter_14
+            text_color: 0xFFB547
+            text: "Built with Claude"
+        - label:
+            align: TOP_MID
+            y: 300
+            styles: eyebrow
+            text_color: 0x6E6E6E
+            text: "TAP TO GO BACK"
 
     # Idle clocks. The analog face's ticks and hands are drawn in code
     # (update_clock).

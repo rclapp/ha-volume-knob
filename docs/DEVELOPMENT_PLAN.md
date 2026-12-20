@@ -174,6 +174,11 @@ picks it so the dial can change it. Wi-Fi saver turns on the radio's
 light power saving (off by default because of the weak signal through
 the metal case) and is kept across restarts.
 
+**Firmware 0.6:** the Wi-Fi, battery and version lines moved off the
+settings screen into an About row, which opens an About screen: network,
+signal, IP address, battery, firmware, uptime, and credits (the `author`
+substitution, and "Built with Claude"). A tap or swipe up goes back.
+
 ### Stage 4: battery and power
 
 - **Screen timeout setting** in the settings screen (for example 30 s, 1

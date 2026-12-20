@@ -67,3 +67,12 @@ def test_no_setup_hotspot(name):
     assert "\ncaptive_portal:" not in text
     assert "\n  ap:" not in text
     assert "\nimprov_serial:" in text  # Wi-Fi is set over USB instead
+
+
+def test_bluetooth_wifi_setup_needs_a_tap():
+    # improv_ble with "authorizer: none" would let anyone nearby set the
+    # knob's Wi-Fi while it's offline.
+    text = CONFIG.read_text()
+    block = text.split("\nimprov_ble:")[1].split("\n\n")[0]
+    assert "authorizer: wifi_setup_allowed" in block
+    assert "id: wifi_setup_allowed" in text

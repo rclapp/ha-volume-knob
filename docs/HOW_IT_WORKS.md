@@ -143,7 +143,7 @@ sequenceDiagram
   else art_path is empty
     Note over Knob: shows the music-note placeholder
   else art_path is new
-    Knob->>HA: GET ha_url + art_path
+    Knob->>HA: GET art_path from the connected<br/>Home Assistant (port 8123)
     HA->>Src: fetches the cover image
     Src-->>HA: image
     HA-->>Knob: image
@@ -159,11 +159,12 @@ sequenceDiagram
   above.
 - **The path carries a short-lived token** for that one picture, so the
   knob needs no Home Assistant login.
-- **`ha_url` is set when the firmware is built**
-  (`http://homeassistant.local:8123` by default). If your network doesn't
-  resolve `homeassistant.local`, every download fails and you see the
-  placeholder; set your Home Assistant's IP address in an
-  [extra secure](SECURITY.md#extra-secure-setup) build.
+- **Where it downloads from:** the Home Assistant that's connected to the
+  knob, at its IP address on port 8123 (firmware 0.10 and later). If your
+  Home Assistant uses another port, set **Home Assistant URL for album
+  art** in the automation, and the blueprint sends full picture URLs
+  instead. A full URL from the player (some integrations send one) is used
+  as is.
 - **Nothing playing, or a source without a cover** (some radio and line-in
   sources) also shows the placeholder.
 
@@ -240,21 +241,19 @@ Known limits, roughly in order of how much you'd notice them:
   with a "Not connected" message.
 - **Volume overrides aren't watched:** if a speaker's volume changes only
   on its override entity, the screen catches up on the next change.
-- **Changing Wi-Fi needs USB.** There's no setup hotspot, for security; see
+- **Changing Wi-Fi** is over Bluetooth after a tap on the knob, or over
+  USB; there's no setup hotspot, for security. See
   [Changing Wi-Fi](SECURITY.md#changing-wi-fi).
 - **One knob per automation.** For a second knob, make a second helper and
   automation.
-- **`ha_url` is set at build time.** If `homeassistant.local` doesn't
-  resolve on your network, use the
-  [extra secure setup](SECURITY.md#extra-secure-setup), which lets you set
-  your Home Assistant's IP address.
 
 ## Troubleshooting
 
 | Problem | Try |
 | --- | --- |
 | "No speakers yet" in the list | Set **Knob ESPHome name** in the automation, and check the automation's traces. Re-import the blueprint if you just updated it (GitHub can serve the old file for about 5 minutes). |
-| Album art never shows | Your network may not resolve `homeassistant.local`. Set `ha_url` to your Home Assistant's IP address in an [extra secure](SECURITY.md#extra-secure-setup) build. |
+| Album art never shows | Check the art is a JPEG (Spotify's is). If Home Assistant isn't on port 8123, set **Home Assistant URL for album art** in the automation. The knob's logs show the URL it tried. |
+| Knob says "No Wi-Fi. Tap to allow setup" | It lost its network for over a minute. If the router is just restarting, wait; otherwise tap and set it up over Bluetooth ([Changing Wi-Fi](SECURITY.md#changing-wi-fi)). |
 | No firmware update offered | The knob checks every 6 hours; restart it to check now. Knobs on the extra secure setup never get GitHub updates, by design. |
 | Update fails | Check the knob's logs for "Failed to fetch manifest" (no internet, or the time isn't set yet after a restart: wait a minute and retry). |
 | "Not connected" | The knob isn't connected to Home Assistant: check the ESPHome integration, and Wi-Fi signal under Settings → About. |

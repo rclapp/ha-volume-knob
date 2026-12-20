@@ -3,6 +3,7 @@
 // unit-tested on a computer (tests/native/test_knob_logic.cpp).
 #include <cmath>
 #include <cstdlib>
+#include <string>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -131,5 +132,32 @@ inline unsigned hsv_to_rgb(int h, int s, int v) {
 // black whatever the hue. Hue 37 is the original amber.
 constexpr int ACCENT_SAT = 72, ACCENT_VAL = 100, DEFAULT_HUE = 37;
 inline unsigned accent_rgb(int hue) { return hsv_to_rgb(hue, ACCENT_SAT, ACCENT_VAL); }
+
+// ---- Album art -----------------------------------------------------------
+
+// Where to download the album art from. Home Assistant sends a path into
+// its media proxy (/api/media_player_proxy/...), or occasionally a full
+// URL. The base is the configured ha_url if set; otherwise the address of
+// the Home Assistant that's connected to the knob, on port 8123; otherwise
+// homeassistant.local. peer is that address as text (IPv4, IPv6, or an
+// IPv4-mapped IPv6 address).
+inline std::string art_url(const std::string &art_path, const std::string &configured,
+                           const std::string &peer) {
+  if (art_path.empty()) return "";
+  if (art_path.rfind("http://", 0) == 0 || art_path.rfind("https://", 0) == 0) return art_path;
+  std::string base;
+  if (!configured.empty()) {
+    base = configured;
+  } else if (!peer.empty()) {
+    std::string host = peer;
+    if (host.rfind("::ffff:", 0) == 0 && host.find('.') != std::string::npos) host = host.substr(7);
+    if (host.find(':') != std::string::npos) host = "[" + host + "]";
+    base = "http://" + host + ":8123";
+  } else {
+    base = "http://homeassistant.local:8123";
+  }
+  while (!base.empty() && base.back() == '/') base.pop_back();
+  return art_path[0] == '/' ? base + art_path : base + "/" + art_path;
+}
 
 }  // namespace knob

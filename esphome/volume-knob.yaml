@@ -27,14 +27,17 @@
 # is. The screen turns off after 2 min idle. The first touch or click on
 # the clock or on a dark screen only wakes it back to the main screen.
 #
-# ha_url is where the knob fetches album art from. Set it to your Home
-# Assistant's local address if homeassistant.local doesn't resolve, for
+# ha_url is where the knob fetches album art from. Left empty, the knob
+# uses the address of the Home Assistant connected to it, on port 8123. Set
+# it only if Home Assistant uses another port or needs another address, for
 # example: esphome -s ha_url http://192.168.1.50:8123 compile volume-knob.yaml
+# (The blueprint can also send full picture URLs; see its "Home Assistant
+# URL" option.)
 
 substitutions:
   name: volume-knob
   friendly_name: Volume Knob
-  ha_url: http://homeassistant.local:8123
+  ha_url: ""
   # Idle seconds before the clock shows (nothing playing / playing), before
   # the screen turns off, and before the list or settings close.
   clock_idle_timeout: "5"
@@ -51,11 +54,12 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.9.1"
+    version: "0.10.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
     - knob_theme.h
+    - knob_net.h
   on_boot:
     priority: -100
     then:
@@ -153,7 +157,7 @@ api:
                   else:
                     - online_image.set_url:
                         id: album_art
-                        url: !lambda 'return std::string("${ha_url}") + art_path;'
+                        url: !lambda 'return knob_art_url(art_path, "${ha_url}");'
     # For tuning the vibration motor from Home Assistant:
     # esphome.volume_knob_haptic_test.
     - action: haptic_test
@@ -197,10 +201,44 @@ wifi:
   power_save_mode: none
   # No setup hotspot: ESPHome's hotspot page includes a firmware upload,
   # which anyone nearby could use while the hotspot is up. Wi-Fi is set
-  # over USB instead (the site's Install button, or ESPHome Web), through
-  # Improv serial. If the knob can't reach Wi-Fi it keeps retrying.
+  # over USB (Improv serial: the site's Install button or ESPHome Web), or
+  # over Bluetooth (below) once someone at the knob allows it.
 
 improv_serial:
+
+# Wi-Fi setup over Bluetooth (Improv), for a new router or password. It
+# only runs while the knob has no Wi-Fi, and it only accepts a network
+# after someone taps the knob's screen, so nobody can do it from outside.
+# Use Home Assistant's Improv via BLE integration, or improv-wifi.com.
+esp32_ble:
+  id: ble
+
+improv_ble:
+  authorizer: wifi_setup_allowed
+  authorized_duration: 2min
+  on_state:
+    - lambda: |-
+        switch (state) {
+          case improv::STATE_AWAITING_AUTHORIZATION:
+            id(wifi_setup_waiting) = true;
+            id(wake_screen)->execute();
+            id(show_notice)->execute("No Wi-Fi. Tap to allow setup");
+            break;
+          case improv::STATE_AUTHORIZED:
+            id(wifi_setup_waiting) = false;
+            id(show_notice)->execute("Set up Wi-Fi from your phone");
+            break;
+          case improv::STATE_PROVISIONING:
+            id(show_notice)->execute("Connecting to Wi-Fi...");
+            break;
+          case improv::STATE_PROVISIONED:
+          case improv::STATE_STOPPED:
+            id(wifi_setup_waiting) = false;
+            id(hide_notice)->execute();
+            break;
+          default:
+            break;
+        }
 
 time:
   - platform: homeassistant
@@ -306,6 +344,9 @@ globals:
   - id: target_names_g
     type: std::string
     initial_value: '""'
+  - id: wifi_setup_waiting
+    type: bool
+    initial_value: "false"
   - id: art_path_g
     type: std::string
     initial_value: '""'
@@ -343,6 +384,19 @@ script:
                   action: select_target
                   index: !lambda "return index;"
   # A short message at the bottom of the main screen.
+  # A message that stays up until hidden (Wi-Fi setup).
+  - id: show_notice
+    mode: restart
+    parameters:
+      text: string
+    then:
+      - script.stop: show_toast
+      - lambda: |-
+          lv_label_set_text(id(toast_label), text.c_str());
+          lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
+  - id: hide_notice
+    then:
+      - lambda: "lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);"
   - id: show_toast
     mode: restart
     parameters:
@@ -734,7 +788,8 @@ image:
   # show_status.
   - platform: online_image
     id: album_art
-    url: ${ha_url}/
+    # Placeholder; show_status sets the real URL before any download.
+    url: http://homeassistant.local:8123/
     format: JPEG
     type: RGB565
     resize: 172x172
@@ -807,6 +862,12 @@ touchscreen:
           id(touch_down) = false;
           id(last_input_ms) = millis();
           // A short hold leaves "Hold..." up; clear it.
+          // While Bluetooth Wi-Fi setup waits, a tap allows it.
+          if (id(wifi_setup_waiting)) {
+            id(wifi_setup_allowed).publish_state(true);
+            id(wifi_setup_allowed).publish_state(false);
+            return;
+          }
           if (!id(long_fired)) lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
           if (id(touch_swallowed) || id(long_fired)) return;
           auto g = knob::classify(id(touch_x) - id(touch_x0), id(touch_y) - id(touch_y0));
@@ -874,6 +935,10 @@ touchscreen:
 # GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
 # board). 30 detents per turn.
 binary_sensor:
+  # Pulsed on by a tap while Bluetooth Wi-Fi setup waits for permission.
+  - platform: template
+    id: wifi_setup_allowed
+    internal: true
   - platform: gpio
     id: dial_cw_pulse
     internal: true

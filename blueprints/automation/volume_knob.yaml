@@ -108,6 +108,17 @@ blueprint:
       default: ""
       selector:
         text: {}
+    ha_url:
+      name: Home Assistant URL for album art (optional)
+      description: >
+        Leave empty: the knob downloads album art from the Home Assistant
+        it's connected to, on port 8123. Set this only if album art doesn't
+        show, for example when Home Assistant uses another port. Use an
+        address the knob can reach on your network, like
+        `http://192.168.1.50:8123`.
+      default: ""
+      selector:
+        text: {}
 
 # A short queue: turns that arrive while the speakers are still changing
 # are dropped, so the volume never keeps moving after the knob stops. The
@@ -124,6 +135,7 @@ variables:
   step: !input step
   overrides: !input volume_entities
   node: !input knob_node
+  art_base: !input ha_url
 
 triggers:
   - trigger: event
@@ -344,4 +356,7 @@ actions:
           playing: "{{ is_state(player, 'playing') }}"
           title: "{{ state_attr(player, 'media_title') or '' }}"
           artist: "{{ state_attr(player, 'media_artist') or '' }}"
-          art_path: "{{ state_attr(player, 'entity_picture') or '' }}"
+          art_path: >-
+            {%- set pic = state_attr(player, 'entity_picture') or '' -%}
+            {%- set base = (art_base or '') | trim | regex_replace('/+$', '') -%}
+            {{ base ~ pic if base and pic.startswith('/') else pic }}

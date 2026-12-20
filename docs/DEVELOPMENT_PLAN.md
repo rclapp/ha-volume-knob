@@ -323,3 +323,14 @@ The knob has a built-in battery, so this matters.
   (`ota.web_server`), so 0.8's "no web upload" didn't cover the hotspot.
   Wi-Fi is now set and changed over USB (Improv serial). A test keeps the
   hotspot out.
+
+## Firmware 0.10 (tester prep)
+
+- Album art needs no setup: with `ha_url` empty (the new default), the
+  knob downloads from the connected Home Assistant's address on port 8123
+  (`knob_net.h`, `knob::art_url` with tests). The blueprint has an optional
+  "Home Assistant URL for album art" that sends full URLs instead.
+- Wi-Fi setup over Bluetooth (`improv_ble`) while the knob has no Wi-Fi,
+  allowed by a tap on the screen ("No Wi-Fi. Tap to allow setup").
+- A GitHub bug-report form asking for firmware version, setup, speakers,
+  traces and logs.

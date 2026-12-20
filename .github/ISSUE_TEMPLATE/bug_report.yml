@@ -1,0 +1,65 @@
+name: Something's not working
+description: The knob or the blueprint doesn't do what you expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the knob! A few details make this much quicker to fix.
+        Please don't paste passwords, encryption keys, or your home's addresses.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: "I turned the dial and the Echo group didn't change, but the WiiM did."
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Knob firmware version
+      description: On the knob, swipe down for Settings, then open About. Or see the knob's device page in Home Assistant.
+      placeholder: "0.10.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - Standard (installed from the website)
+        - Extra secure (my own build)
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.3"
+  - type: textarea
+    id: speakers
+    attributes:
+      label: Speakers involved
+      description: The brand/model, and the Home Assistant integration (for example WiiM, Alexa Media Player, Sonos, Cast, Music Assistant). Say if it's a group.
+      placeholder: "Echo Studio + Echo Dot in an Alexa group, via Alexa Media Player 5.x"
+    validations:
+      required: true
+  - type: textarea
+    id: trace
+    attributes:
+      label: Automation trace (if the knob did nothing)
+      description: |
+        Settings → Automations → your knob automation → ⋮ → Traces. Open the run from when it went wrong,
+        then ⋮ → Download trace, and attach the file here (or paste the "Step details" text).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Knob logs (if the screen or firmware misbehaved)
+      description: |
+        Settings → Devices & services → ESPHome → Volume Knob → ⋮ → Download logs, or paste the lines from around the problem.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Photos of the screen help a lot.

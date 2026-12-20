@@ -84,9 +84,13 @@ this project's releases. Want Home Assistant's connection to the knob
 encrypted with your own key too? See
 [Extra secure setup](docs/SECURITY.md#extra-secure-setup) (optional).
 
-If your album art doesn't show, your network may not resolve
-`homeassistant.local`; the extra secure setup lets you set `ha_url` to
-your Home Assistant's address.
+Album art needs no setup: the knob downloads it from the Home Assistant
+it's connected to. If yours uses a port other than 8123, set **Home
+Assistant URL for album art** in the automation.
+
+To move the knob to a new Wi-Fi network, see
+[Changing Wi-Fi](docs/SECURITY.md#changing-wi-fi): tap the knob to allow it,
+then set it up from your phone or Home Assistant over Bluetooth.
 
 ### 3. Create a helper
 

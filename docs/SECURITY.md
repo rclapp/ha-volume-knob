@@ -14,7 +14,7 @@ encryption key and is optional.
 | --- | --- | --- |
 | The internet | No. Nothing opens a port to the internet. The knob only fetches update information from GitHub Pages. | No. No GitHub updater either. |
 | A device on your Wi-Fi | Its ESPHome API (port 6053), unencrypted. **No upload port.** | Its API, encrypted with your key, and an encrypted upload port (3232). |
-| Someone near your home, not on your Wi-Fi | No. The knob has no setup hotspot: Wi-Fi is set over USB. | No. |
+| Someone near your home, not on your Wi-Fi | Only while the knob has no Wi-Fi: it offers Wi-Fi setup over Bluetooth, but accepts a network only after someone taps the knob. No setup hotspot. | Same. |
 
 ## What's protected
 
@@ -35,7 +35,7 @@ can, and every change is public in the commit history.
 Your own encryption key: only your Home Assistant can talk to the knob,
 the traffic is encrypted, and updates come from your own builds. The
 GitHub updater is removed, because it installs the standard firmware,
-which doesn't have your key. You also get to set `ha_url` for album art.
+which doesn't have your key. You can also set `ha_url` for album art, if needed.
 
 You need either a computer with ESPHome, or the ESPHome Builder add-on on
 a Home Assistant with about 4 GB of RAM or more (on 2 GB boxes the build
@@ -74,7 +74,7 @@ Keep `secrets.yaml`: every later build needs the same key.
    substitutions:
      name: volume-knob
      friendly_name: Volume Knob
-     ha_url: http://homeassistant.local:8123   # or http://<home-assistant-ip>:8123
+     ha_url: ""   # empty: the connected Home Assistant on port 8123
 
    packages:
      rclapp.volume-knob: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
@@ -124,12 +124,25 @@ over USB. In Home Assistant, reconfigure the knob and leave the key empty.
 ## Changing Wi-Fi
 
 There's no setup hotspot: ESPHome's hotspot page includes a firmware
-upload, which anyone nearby could use while the hotspot is up. To move the
-knob to a new network, plug it into a computer with USB-C, open the
+upload, which anyone nearby could use while the hotspot is up. Instead,
+firmware 0.10 and later offer Wi-Fi setup over Bluetooth (Improv), with a
+tap on the knob to allow it:
+
+1. When the knob loses its Wi-Fi for about a minute (a new router, a new
+   password), it says **No Wi-Fi. Tap to allow setup**.
+2. Tap the screen. For the next 2 minutes it accepts a new network.
+3. On your phone, open [improv-wifi.com](https://www.improv-wifi.com) in
+   Chrome (Android or a computer), or use Home Assistant: it finds the
+   knob under **Settings → Devices & services** as an **Improv via BLE**
+   discovery if it has Bluetooth. Pick your network and enter its password.
+
+Bluetooth setup is only offered while the knob has no Wi-Fi, and it only
+changes which network the knob joins; it can't install firmware. Without
+the tap, nobody can set the network, even from right outside.
+
+Over USB also works: plug the knob into a computer, open the
 [project site](https://rclapp.github.io/ha-volume-knob/#try-it) in Chrome
-or Edge, click **Install**, and choose **Change Wi-Fi** (or use
-[ESPHome Web](https://web.esphome.io)). If the knob can't reach its
-network it keeps retrying; nothing else changes.
+or Edge, click **Install**, and choose **Change Wi-Fi**.
 
 ## What the knob sends and fetches
 
@@ -140,7 +153,7 @@ network it keeps retrying; nothing else changes.
 - **Album art** is fetched from Home Assistant's media proxy over HTTP on
   your network. The path carries a short-lived access token for that one
   picture, which someone watching your Wi-Fi could see and reuse for that
-  picture. An `https://` `ha_url` avoids that, but needs a certificate the
+  picture. An `https://` address avoids that, but needs a certificate the
   knob trusts (a public one, such as Let's Encrypt); a self-signed one
   won't load.
 - **Update checks:** every 6 hours the standard firmware fetches

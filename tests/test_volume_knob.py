@@ -20,7 +20,8 @@ async def calls(hass, request):
 
     Parametrize indirectly to pick the now-playing source (default fixed).
     """
-    source = getattr(request, "param", "fixed")
+    param = getattr(request, "param", "fixed")
+    source, ha_url = param if isinstance(param, tuple) else (param, None)
     dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(BLUEPRINT, dest)
@@ -86,6 +87,7 @@ async def calls(hass, request):
                             "media_player.alexa_wiim": "media_player.wiim"
                         },
                         "knob_node": "volume_knob",
+                        **({"ha_url": ha_url} if ha_url is not None else {}),
                     },
                 }
             }
@@ -353,3 +355,35 @@ async def test_position_ticks_do_not_refresh(hass, calls):
     await hass.async_block_till_done()
     assert len(calls["status"]) == 1
     assert calls["status"][0].data["title"] == "Next"
+
+
+async def test_art_path_stays_a_path_by_default(hass, calls):
+    """No Home Assistant URL set: the knob adds its own base."""
+    await knob(hass, "refresh")
+    assert calls["status"][-1].data["art_path"] == (
+        "/api/media_player_proxy/media_player.spotify?token=x"
+    )
+
+
+@pytest.mark.parametrize("calls", [("fixed", "http://10.0.0.5:8124/ ")], indirect=True)
+async def test_ha_url_makes_full_art_url(hass, calls):
+    """A set Home Assistant URL is joined to the path, trailing slash and space trimmed."""
+    await knob(hass, "refresh")
+    assert calls["status"][-1].data["art_path"] == (
+        "http://10.0.0.5:8124/api/media_player_proxy/media_player.spotify?token=x"
+    )
+
+
+@pytest.mark.parametrize("calls", [("fixed", "http://10.0.0.5:8123")], indirect=True)
+async def test_ha_url_leaves_full_urls_and_empty_art(hass, calls):
+    hass.states.async_set(
+        "media_player.spotify", "playing",
+        {"media_title": "Song", "entity_picture": "https://i.scdn.co/image/abc"},
+    )
+    await hass.async_block_till_done()
+    await knob(hass, "refresh")
+    assert calls["status"][-1].data["art_path"] == "https://i.scdn.co/image/abc"
+    hass.states.async_set("media_player.spotify", "playing", {"media_title": "Song"})
+    await hass.async_block_till_done()
+    await knob(hass, "refresh")
+    assert calls["status"][-1].data["art_path"] == ""

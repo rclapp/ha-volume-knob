@@ -42,7 +42,7 @@ substitutions in your own config or with `-s` on the command line:
 
 | Substitution | Default | Meaning |
 | --- | --- | --- |
-| `ha_url` | `http://homeassistant.local:8123` | Where the knob fetches album art. Use an IP address if `.local` names don't resolve on your network. |
+| `ha_url` | empty (automatic) | Where the knob fetches album art. Empty means the connected Home Assistant on port 8123. |
 | `clock_idle_timeout` | `5` | Seconds idle before the clock shows, when nothing is playing. |
 | `clock_timeout` | `30` | The same, when something is playing. |
 | `screen_timeout` | `120` | Seconds idle before the screen turns off. |

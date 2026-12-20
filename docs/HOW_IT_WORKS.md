@@ -172,7 +172,7 @@ sequenceDiagram
 
 | Screen | Shows | Gestures |
 | --- | --- | --- |
-| Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint that becomes the volume number for 3 s while the volume changes. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
+| Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a speaker icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a pause symbol. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
 | Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
 | Settings | Brightness, Click on turn, Display, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Display, Accent color or About to open them; swipe up to go back. |
 | Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |

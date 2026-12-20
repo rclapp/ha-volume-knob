@@ -3,6 +3,7 @@
 // unit-tested on a computer (tests/native/test_knob_logic.cpp).
 #include <cmath>
 #include <cstdlib>
+#include <cstdint>
 #include <string>
 
 #ifndef M_PI
@@ -43,6 +44,26 @@ inline int settings_row_at(int y) {
   if (y < 56) return -1;
   int r = (y - 56) / 42;
   return r < SETTINGS_ROWS ? r : -1;
+}
+
+// ---- Playing animation ---------------------------------------------------
+
+// The standing wave under the album art while music plays: WAVE_BARS bars,
+// each WAVE_MIN..WAVE_MAX px tall. Two standing-wave modes (the 1st and
+// 3rd harmonics, at different speeds) are added, so the shape moves rather
+// than only pulsing. t_ms is the time in milliseconds.
+constexpr int WAVE_BARS = 7;
+constexpr int WAVE_MIN = 3;
+constexpr int WAVE_MAX = 20;
+inline int wave_height(int bar, uint32_t t_ms) {
+  const float pi = 3.14159265f;
+  float x = (bar + 0.5f) / WAVE_BARS;  // 0..1 across the bars
+  float t = t_ms / 1000.0f;
+  float a = std::fabs(std::sin(pi * x) * std::cos(2 * pi * 0.9f * t));
+  float b = std::fabs(std::sin(3 * pi * x) * std::cos(2 * pi * 1.7f * t + 1.0f));
+  float v = 0.65f * a + 0.35f * b;  // 0..1
+  int h = WAVE_MIN + (int) std::lround(v * (WAVE_MAX - WAVE_MIN));
+  return h < WAVE_MIN ? WAVE_MIN : (h > WAVE_MAX ? WAVE_MAX : h);
 }
 
 // ---- Display settings ------------------------------------------------------

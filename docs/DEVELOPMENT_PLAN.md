@@ -223,7 +223,9 @@ screen-off time (30 s to 10 min, or never) and Dim at night (caps the
 backlight at 35% while `sun.sun` is below -3 degrees). Also fixed: a fast
 turn lost detents, because the dial pins were polled once per main loop and
 screen redraws hold it 60-140 ms; they're now counted in an interrupt
-(`knob_dial.h`). Still open: deep sleep on battery, low-battery protection,
+(`knob_dial.h`). A standing-wave animation under the art while music plays
+(`knob::wave_height`), and a pause symbol on the dimmed art when paused.
+Still open: deep sleep on battery, low-battery protection,
 EQ.
 
 ### Stage 5: move the music between speakers (owner request)

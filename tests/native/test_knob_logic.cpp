@@ -203,7 +203,23 @@ static void test_display_settings() {
   for (int r = 0; r < DISPLAY_ROWS; r++) CHECK_EQ(settings_row_at(58 + 42 * r + 19), r);
 }
 
+static void test_wave() {
+  // Always within bounds, and it moves.
+  int changed = 0;
+  for (uint32_t t = 0; t < 5000; t += 37)
+    for (int b = 0; b < WAVE_BARS; b++) {
+      int h = wave_height(b, t);
+      CHECK_EQ(h >= WAVE_MIN && h <= WAVE_MAX, true);
+      if (t > 0 && h != wave_height(b, t - 37)) changed++;
+    }
+  CHECK_EQ(changed > 500, true);
+  // A standing wave: symmetric about the middle bar.
+  for (uint32_t t = 0; t < 3000; t += 101)
+    for (int b = 0; b < WAVE_BARS / 2; b++) CHECK_EQ(wave_height(b, t), wave_height(WAVE_BARS - 1 - b, t));
+}
+
 int main() {
+  test_wave();
   test_display_settings();
   test_battery_icon();
   test_gestures();

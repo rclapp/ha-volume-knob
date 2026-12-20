@@ -135,6 +135,13 @@ api:
             lv_label_set_text(id(artist_label), artist.c_str());
             if (!playing && !title.empty()) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
             else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+            if (playing) {
+              lv_obj_add_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
+              lv_obj_remove_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
+            } else {
+              lv_obj_remove_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
+              lv_obj_add_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
+            }
             // Music starting while the clock is up brings the main screen back.
             if (playing && !was_playing && id(ui_mode) == 3) {
               id(last_input_ms) = millis();
@@ -464,6 +471,30 @@ script:
                        : (pct >= 0 && pct < knob::BATTERY_LOW) ? lv_color_hex(0xFF5A4F)
                        : lv_color_hex(0x8A8A8A);
           lv_obj_set_style_text_color(id(battery_label), c, 0);
+  # One frame of the playing wave. The bars are made the first time.
+  - id: update_wave
+    then:
+      - lambda: |-
+          static lv_obj_t *bars[knob::WAVE_BARS] = {nullptr};
+          if (bars[0] == nullptr) {
+            for (int i = 0; i < knob::WAVE_BARS; i++) {
+              bars[i] = lv_obj_create(id(wave_box));
+              lv_obj_remove_style_all(bars[i]);
+              lv_obj_set_style_bg_opa(bars[i], LV_OPA_COVER, 0);
+              lv_obj_set_style_radius(bars[i], 2, 0);
+              lv_obj_set_width(bars[i], 4);
+              lv_obj_set_x(bars[i], i * 7);
+              lv_obj_remove_flag(bars[i], LV_OBJ_FLAG_CLICKABLE);
+            }
+          }
+          uint32_t now = millis();
+          lv_color_t c = knob_accent(id(accent_hue));
+          for (int i = 0; i < knob::WAVE_BARS; i++) {
+            int h = knob::wave_height(i, now);
+            lv_obj_set_style_bg_color(bars[i], c, 0);
+            lv_obj_set_height(bars[i], h);
+            lv_obj_set_y(bars[i], (22 - h) / 2);
+          }
   - id: show_volume
     then:
       - lambda: |-
@@ -1041,6 +1072,13 @@ interval:
       - lambda: |-
           int n = knob_dial_take();
           if (n != 0) id(dial_step)->execute(n);
+  # The playing wave, about 15 frames a second, only while it's on screen.
+  - interval: 66ms
+    then:
+      - lambda: |-
+          if (id(screen_off) || id(ui_mode) != 0 || !id(playing_g)) return;
+          if (lv_obj_has_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN)) return;
+          id(update_wave)->execute();
   # Send the detents added up since the last turn, at most every 200 ms.
   # Turns while Home Assistant isn't connected are dropped.
   - interval: 200ms
@@ -1335,7 +1373,7 @@ lvgl:
             clip_corner: true
             hidden: true
             clickable: false
-        # Paused: the art dims under a play symbol.
+        # Paused: the art dims under a pause symbol.
         - obj:
             id: paused_overlay
             align: CENTER
@@ -1354,7 +1392,7 @@ lvgl:
                   align: CENTER
                   text_color: 0xFFFFFF
                   text_font: montserrat_48
-                  text: ""
+                  text: "\uF04C"
         - label:
             align: LEFT_MID
             x: 36
@@ -1443,10 +1481,23 @@ lvgl:
                   text_color: 0x6E6E6E
                   text_font: montserrat_12
                   text: "\uF077"
+              # A speaker when nothing plays; a standing wave (bars drawn
+              # by update_wave) while music plays.
               - label:
+                  id: idle_icon
                   text_color: 0x8A8A8A
                   text_font: montserrat_20
                   text: "\uF028"
+              - obj:
+                  id: wave_box
+                  width: 46
+                  height: 22
+                  bg_opa: TRANSP
+                  border_width: 0
+                  pad_all: 0
+                  scrollable: false
+                  clickable: false
+                  hidden: true
         - label:
             id: toast_label
             align: CENTER

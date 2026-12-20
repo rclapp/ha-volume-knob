@@ -17,6 +17,18 @@ ESP32-S3-Knob-Touch-LCD-1.8, with a built-in LiPo battery.
 | Touch | CST816, I²C SDA 11, SCL 12, INT 9, RST 10, address 0x15 | One finger: taps and swipes. |
 | Encoder | A 8, B 7 | Also wake pins from deep sleep. |
 | Battery voltage | GPIO 1 (ADC1 channel 0), 1:2 divider | Reads the system rail; over about 4.35 V means USB is connected. |
+| Vibration motor | DRV2605 haptic driver, on the touch chip's I²C bus | For a click feel per detent and for confirmations. |
+| Dial press | None | The dial only turns. Presses come from the touch screen. |
+
+GUITION's instructions (JC3636K518C_I_W, in Chinese) confirm the ESP32-S3R8
+(8 MB octal PSRAM), 16 MB flash, ST77916 display, CST816 touch, 5 V supply,
+about 1.3 W and 160 g. They don't cover the battery; the side slide switch
+on the base is probably its power switch.
+
+The factory firmware opens a Wi-Fi hotspot "My-Ap" (password 12345678) for
+setup and has a web page, Bluetooth audio ("TAIJI_KNOB_AUDIO", through the
+second chip) and Bluetooth volume control for a computer ("TAIJI_KNOB_HID").
+A fast swipe up from the bottom opens its main menu.
 
 ## Software
 
@@ -93,6 +105,8 @@ Done when every control works from the knob, with only a plain text screen.
   waking by dial or touch.
 - Low battery warning and protection.
 - Brightness that follows the sun.
+- A short vibration per volume step and on speaker changes, from the
+  DRV2605 motor driver, with a setting to turn it off.
 
 ### Stage 5: daily use test (about a week)
 

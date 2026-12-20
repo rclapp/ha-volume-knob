@@ -172,21 +172,28 @@ sequenceDiagram
 
 | Screen | Shows | Gestures |
 | --- | --- | --- |
-| Main | Volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint that becomes the volume number for 3 s while the volume changes. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
+| Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint that becomes the volume number for 3 s while the volume changes. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
 | Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
-| Settings | Brightness, Click on turn, Clock face, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Accent color or About to open them; swipe up to go back. |
+| Settings | Brightness, Click on turn, Display, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Display, Accent color or About to open them; swipe up to go back. |
+| Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |
 | Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
 | About | Network, signal, IP address, battery, firmware, uptime, credits. | Tap or swipe up to go back. |
 | Clock | Analog or digital, with the date and the speaker's name and volume. | Any touch or turn goes back to the main screen and does nothing else. |
 
 **Idle:** menus close after 15 s. The clock replaces the main screen after
 5 s idle when nothing is playing, or 30 s when something is; music starting
-brings the main screen back. The screen turns off after 2 minutes. The
-first touch or click on a dark screen only wakes it. These times are
-substitutions at the top of the firmware config.
+brings the main screen back. The screen turns off after 2 minutes, or
+the time set under Settings → Display. The first touch or click on a dark
+screen only wakes it. The menu and clock times are substitutions at the
+top of the firmware config.
+
+**Dim at night** caps the backlight at 35% while Home Assistant's sun is
+below the horizon (`sun.sun`, elevation under -3 degrees). It doesn't
+change the brightness setting, so the screen is back to normal in the
+morning. Without the sun integration it does nothing.
 
 **Settings are kept across restarts:** brightness, click on turn, clock
-face, Wi-Fi saver and accent color.
+face, screen-off time, dim at night, Wi-Fi saver and accent color.
 
 ## The firmware, inside
 
@@ -200,7 +207,12 @@ face, Wi-Fi saver and accent color.
   accent color maths) is in `esphome/knob_logic.h`, with C++ unit tests in
   `tests/native/` that run on a computer.
 - **The dial isn't a quadrature encoder:** each detent is one pulse on one
-  of two pins (clockwise GPIO 8, anticlockwise GPIO 7).
+  of two pins (clockwise GPIO 8, anticlockwise GPIO 7). The pulses are
+  counted in an interrupt (`knob_dial.h`), because screen redraws can hold
+  the main loop long enough to miss a pulse on a fast turn.
+- **Battery** in Home Assistant: `Battery` (%, unknown on USB power, since
+  the rail is then the charger) and `USB power`. The reading is averaged
+  over 30 s.
 - **Battery level** comes from the system voltage (a 1:2 divider on
   GPIO 1) through a LiPo curve; over about 4.35 V means USB power.
 

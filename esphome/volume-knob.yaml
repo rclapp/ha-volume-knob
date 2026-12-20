@@ -42,7 +42,6 @@ substitutions:
   # the screen turns off, and before the list or settings close.
   clock_idle_timeout: "5"
   clock_timeout: "30"
-  screen_timeout: "120"
   menu_timeout: "15"
   # Shown on the About screen (Settings → About).
   author: "Ryan Clapp"
@@ -54,16 +53,19 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.10.0"
+    version: "0.11.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
     - knob_theme.h
     - knob_net.h
+    - knob_dial.h
   on_boot:
     priority: -100
     then:
-      - lambda: "knob_apply_wifi_saver(id(wifi_saver));"
+      - lambda: |-
+          knob_apply_wifi_saver(id(wifi_saver));
+          knob_dial_setup();
       - script.execute: apply_theme
 
 esp32:
@@ -290,6 +292,18 @@ globals:
   - id: settings_row
     type: int
     initial_value: "0"
+  # Display page: the chosen row, and its saved settings.
+  - id: display_row
+    type: int
+    initial_value: "0"
+  - id: screen_off_idx
+    type: int
+    restore_value: true
+    initial_value: "2"
+  - id: dim_at_night
+    type: bool
+    restore_value: true
+    initial_value: "false"
   - id: last_input_ms
     type: uint32_t
     initial_value: "0"
@@ -436,6 +450,20 @@ script:
           id(haptic).write_byte(0x05, 0x00);
           id(haptic).write_byte(0x0C, 0x01);  // go
   # Show the volume number in place of the speaker-list hint for 3 s.
+  # The battery meter at the top of the main screen: a bolt on USB power,
+  # otherwise an icon and the percentage, red when low.
+  - id: update_battery
+    then:
+      - lambda: |-
+          int pct = knob::battery_percent(id(battery_voltage).state);
+          char buf[24];
+          if (pct > 100 || pct < 0) snprintf(buf, sizeof(buf), "%s", knob::battery_icon(pct));
+          else snprintf(buf, sizeof(buf), "%s %d%%", knob::battery_icon(pct), pct);
+          lv_label_set_text(id(battery_label), buf);
+          lv_color_t c = pct > 100 ? knob_accent(id(accent_hue))
+                       : (pct >= 0 && pct < knob::BATTERY_LOW) ? lv_color_hex(0xFF5A4F)
+                       : lv_color_hex(0x8A8A8A);
+          lv_obj_set_style_text_color(id(battery_label), c, 0);
   - id: show_volume
     then:
       - lambda: |-
@@ -478,6 +506,40 @@ script:
       - lambda: "id(ui_mode) = 4;"
       - script.execute: refresh_settings
       - lvgl.page.show: about_page
+  # Settings → Display: clock face, screen-off time, dim at night.
+  - id: open_display
+    then:
+      - lambda: |-
+          id(ui_mode) = 6;
+          id(display_row) = 0;
+      - script.execute: refresh_settings
+      - lvgl.page.show: display_page
+  # Change one Display row: the clock face flips, the screen-off time steps
+  # through its choices, dim at night flips.
+  - id: display_change
+    mode: queued
+    parameters:
+      row: int
+      step: int
+    then:
+      - lambda: |-
+          if (row == 0) {
+            id(clock_analog) = !id(clock_analog);
+          } else if (row == 1) {
+            id(screen_off_idx) = knob::screen_off_next(id(screen_off_idx), step > 0 ? 1 : -1);
+          } else if (row == 2) {
+            id(dim_at_night) = !id(dim_at_night);
+            id(apply_backlight_ceiling)->execute();
+          }
+  # Dim at night: cap the backlight while the sun is down, without changing
+  # the brightness setting.
+  - id: apply_backlight_ceiling
+    then:
+      - lambda: |-
+          id(backlight_pwm).set_max_power(
+              knob::backlight_ceiling(id(dim_at_night), id(sun_elevation).state));
+          auto v = id(backlight).current_values;
+          if (v.is_on()) id(backlight_pwm).set_level(v.get_brightness());
   # Back from About to Settings, with the About row still picked.
   - id: back_to_settings
     then:
@@ -523,6 +585,7 @@ script:
           lv_obj_set_style_bg_color(id(brightness_bar), c, LV_PART_INDICATOR);
           lv_obj_set_style_bg_color(id(click_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(saver_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
+          lv_obj_set_style_bg_color(id(dim_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(accent_swatch), c, 0);
           lv_obj_set_style_text_color(id(claude_credit), c, 0);
           lv_obj_set_style_bg_color(id(colour_swatch), c, 0);
@@ -534,6 +597,7 @@ script:
                          180 - (int) (165 * cosf(r)) - 15);
           if (id(ui_mode) == 2) id(refresh_settings)->execute();
           if (id(ui_mode) == 3) id(update_clock)->execute();
+      - script.execute: update_battery
   - id: close_menu
     then:
       - lambda: "id(ui_mode) = 0;"
@@ -652,6 +716,14 @@ script:
           if (id(detent_click)) lv_obj_add_state(id(click_switch), LV_STATE_CHECKED);
           else lv_obj_remove_state(id(click_switch), LV_STATE_CHECKED);
           lv_label_set_text(id(clock_val), id(clock_analog) ? "Analog" : "Digital");
+          lv_label_set_text(id(screen_off_val), knob::screen_off_label(id(screen_off_idx)));
+          if (id(dim_at_night)) lv_obj_add_state(id(dim_switch), LV_STATE_CHECKED);
+          else lv_obj_remove_state(id(dim_switch), LV_STATE_CHECKED);
+          lv_obj_t *drows[] = {id(disp_row0), id(disp_row1), id(disp_row2)};
+          for (int i = 0; i < knob::DISPLAY_ROWS; i++)
+            lv_obj_set_style_border_color(
+                drows[i], i == id(display_row) ? knob_accent(id(accent_hue))
+                                               : lv_color_hex(0x161616), 0);
           if (id(wifi_saver)) lv_obj_add_state(id(saver_switch), LV_STATE_CHECKED);
           else lv_obj_remove_state(id(saver_switch), LV_STATE_CHECKED);
           float rssi = id(wifi_rssi).state;
@@ -677,7 +749,7 @@ script:
             lv_obj_set_style_border_color(
                 rows[i], i == id(settings_row) ? knob_accent(id(accent_hue))
                                                : lv_color_hex(0x161616), 0);
-  # Flip one of the on/off settings rows (1 click, 2 clock face, 3 Wi-Fi saver).
+  # Flip one of the on/off settings rows (1 click, 3 Wi-Fi saver).
   - id: toggle_setting
     mode: queued
     parameters:
@@ -687,8 +759,6 @@ script:
           if (row == 1) {
             id(detent_click) = !id(detent_click);
             if (id(detent_click)) id(haptic_play)->execute(false, 1);
-          } else if (row == 2) {
-            id(clock_analog) = !id(clock_analog);
           } else if (row == 3) {
             id(wifi_saver) = !id(wifi_saver);
             knob_apply_wifi_saver(id(wifi_saver));
@@ -713,6 +783,10 @@ script:
             return;
           }
           switch (id(ui_mode)) {
+            case 6:
+              id(display_change)->execute(id(display_row), step);
+              id(refresh_settings)->execute();
+              break;
             case 5:
               id(accent_hue) = knob::wrap_hue(id(accent_hue) + step * 5);
               id(apply_theme)->execute();
@@ -892,6 +966,7 @@ touchscreen:
               int r = knob::settings_row_at(id(touch_y0));
               if (r >= 0) {
                 id(settings_row) = r;
+                if (r == 2) { id(open_display)->execute(); return; }
                 if (r == 4) { id(open_colour)->execute(); return; }
                 if (r == 5) { id(open_about)->execute(); return; }
                 if (r > 0) id(toggle_setting)->execute(r);
@@ -909,6 +984,18 @@ touchscreen:
           }
           if (id(ui_mode) == 4) {  // about: a swipe up or a tap goes back
             if (up || tap) id(back_to_settings)->execute();
+            return;
+          }
+          if (id(ui_mode) == 6) {  // display: a swipe up goes back, a tap changes a row
+            if (up) { id(back_to_settings)->execute(); return; }
+            if (tap) {
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0 && r < knob::DISPLAY_ROWS) {
+                id(display_row) = r;
+                id(display_change)->execute(r, 1);
+              }
+              id(refresh_settings)->execute();
+            }
             return;
           }
 
@@ -933,42 +1020,27 @@ touchscreen:
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
 # GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
-# board). 30 detents per turn.
+# board). 30 detents per turn. The pulses are counted in an interrupt
+# (knob_dial.h) and handed to dial_step every 20 ms; see the interval below.
 binary_sensor:
+  - platform: template
+    id: usb_power
+    name: USB power
+    device_class: plug
+    lambda: "return knob::battery_percent(id(battery_voltage).state) > 100;"
   # Pulsed on by a tap while Bluetooth Wi-Fi setup waits for permission.
   - platform: template
     id: wifi_setup_allowed
     internal: true
-  - platform: gpio
-    id: dial_cw_pulse
-    internal: true
-    pin:
-      number: GPIO8
-      mode:
-        input: true
-        pullup: true
-    filters:
-      - delayed_on_off: 2ms
-    on_press:
-      - script.execute:
-          id: dial_step
-          step: 1
-  - platform: gpio
-    id: dial_ccw_pulse
-    internal: true
-    pin:
-      number: GPIO7
-      mode:
-        input: true
-        pullup: true
-    filters:
-      - delayed_on_off: 2ms
-    on_press:
-      - script.execute:
-          id: dial_step
-          step: -1
 
 interval:
+  # Dial detents counted by the interrupt since the last run. A fast turn
+  # arrives as one larger step.
+  - interval: 20ms
+    then:
+      - lambda: |-
+          int n = knob_dial_take();
+          if (n != 0) id(dial_step)->execute(n);
   # Send the detents added up since the last turn, at most every 200 ms.
   # Turns while Home Assistant isn't connected are dropped.
   - interval: 200ms
@@ -1028,7 +1100,8 @@ interval:
               (id(playing_g) ? ${clock_timeout} : ${clock_idle_timeout}) * 1000UL;
           if (id(ui_mode) >= 1 && id(ui_mode) != 3 && idle > ${menu_timeout} * 1000UL) {
             id(close_menu)->execute();
-          } else if (idle > ${screen_timeout} * 1000UL) {
+          } else if (knob::screen_off_seconds(id(screen_off_idx)) > 0 &&
+                     idle > knob::screen_off_seconds(id(screen_off_idx)) * 1000UL) {
             id(sleep_screen)->execute();
           } else if (id(ui_mode) == 0 && idle > clock_after) {
             id(open_clock)->execute();
@@ -1049,6 +1122,34 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 2.0
+      # Average 30 s of readings so the percentage doesn't jump with load
+      # (the screen and Wi-Fi draw changes the rail voltage a little).
+      - sliding_window_moving_average:
+          window_size: 6
+          send_every: 1
+    on_value:
+      - script.execute: update_battery
+  - platform: template
+    id: battery_level
+    name: Battery
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 60s
+    # Unknown on USB power: the rail is then the charger, not the battery.
+    lambda: |-
+      int pct = knob::battery_percent(id(battery_voltage).state);
+      return (pct < 0 || pct > 100) ? NAN : (float) pct;
+  # The sun's elevation from Home Assistant's sun integration, for Dim at
+  # night. Unknown (no dimming) without it.
+  - platform: homeassistant
+    id: sun_elevation
+    entity_id: sun.sun
+    attribute: elevation
+    internal: true
+    on_value:
+      - script.execute: apply_backlight_ceiling
   - platform: wifi_signal
     id: wifi_rssi
     name: Wi-Fi signal
@@ -1166,6 +1267,14 @@ lvgl:
               bg_opa: COVER
               pad_all: 4
             clickable: false
+        # Battery meter (update_battery), above the speaker name.
+        - label:
+            id: battery_label
+            align: TOP_MID
+            y: 19
+            text_font: montserrat_12
+            text_color: 0x8A8A8A
+            text: ""
         - label:
             id: target_label
             align: TOP_MID
@@ -1466,14 +1575,13 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Clock face"
+                  text: "Display"
               - label:
-                  id: clock_val
                   align: RIGHT_MID
-                  x: -18
-                  text_color: 0xFFFFFF
-                  text_font: inter_16
-                  text: ""
+                  x: -20
+                  text_font: montserrat_12
+                  text_color: 0x8A8A8A
+                  text: "\uF054"
         - obj:
             id: set_row3
             align: TOP_MID
@@ -1545,6 +1653,98 @@ lvgl:
                   text_font: montserrat_12
                   text_color: 0x8A8A8A
                   text: "\uF054"
+
+    # Settings → Display. Tap a row (or pick it and turn the dial) to change
+    # it; swipe up to go back.
+    - id: display_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            align: TOP_MID
+            y: 36
+            styles: eyebrow
+            text: "DISPLAY"
+        - obj:
+            id: disp_row0
+            align: TOP_MID
+            y: 58
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Clock face"
+              - label:
+                  id: clock_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
+        - obj:
+            id: disp_row1
+            align: TOP_MID
+            y: 100
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Screen off"
+              - label:
+                  id: screen_off_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
+        - obj:
+            id: disp_row2
+            align: TOP_MID
+            y: 142
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Dim at night"
+              - switch:
+                  id: dim_switch
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - label:
+            align: TOP_MID
+            y: 196
+            width: 220
+            text_align: CENTER
+            long_mode: WRAP
+            text_font: inter_14
+            text_color: 0x6E6E6E
+            text: "Dim at night lowers the screen after sunset, using Home Assistant's sun."
+        - label:
+            align: TOP_MID
+            y: 300
+            styles: eyebrow
+            text_color: 0x6E6E6E
+            text: "SWIPE UP TO GO BACK"
 
     # Settings → Accent color. The hue ring's slices are drawn in code
     # (open_colour). Turn the dial or touch / drag the ring; tap the middle

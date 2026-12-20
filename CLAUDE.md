@@ -88,7 +88,9 @@ Upload over Wi-Fi takes about 20 s.
 - The backlight must use `restore_mode: RESTORE_AND_ON`, or a restart while
   the screen sleeps leaves it dark.
 - The dial is two pulse pins (GPIO 8 clockwise, 7 anticlockwise), not a
-  quadrature encoder. There is no dial press.
+  quadrature encoder. There is no dial press. Count them in the interrupt
+  (`knob_dial.h`), not with gpio binary_sensors: those are polled per main
+  loop and miss pulses during screen redraws.
 - Wi-Fi in the metal case is weak (about −80 dBm); ESPHome's native OTA
   works where web upload didn't.
 

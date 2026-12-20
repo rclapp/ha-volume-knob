@@ -45,6 +45,35 @@ inline int settings_row_at(int y) {
   return r < SETTINGS_ROWS ? r : -1;
 }
 
+// ---- Display settings ------------------------------------------------------
+
+constexpr int DISPLAY_ROWS = 3;  // Clock face, Screen off, Dim at night
+
+// Screen off after: the choices the Display page cycles through.
+constexpr int SCREEN_OFF_CHOICES = 6;
+constexpr int SCREEN_OFF_DEFAULT = 2;  // 2 min
+inline int screen_off_seconds(int i) {
+  static const int s[SCREEN_OFF_CHOICES] = {30, 60, 120, 300, 600, 0};
+  return (i >= 0 && i < SCREEN_OFF_CHOICES) ? s[i] : s[SCREEN_OFF_DEFAULT];
+}
+inline const char *screen_off_label(int i) {
+  static const char *l[SCREEN_OFF_CHOICES] = {"30 s", "1 min", "2 min", "5 min", "10 min", "Never"};
+  return (i >= 0 && i < SCREEN_OFF_CHOICES) ? l[i] : l[SCREEN_OFF_DEFAULT];
+}
+inline int screen_off_next(int i, int step) {
+  int n = (i + step) % SCREEN_OFF_CHOICES;
+  return n < 0 ? n + SCREEN_OFF_CHOICES : n;
+}
+
+// Dim at night: the backlight's ceiling (0..1) for the sun's elevation in
+// degrees. Night is from just after sunset (-3 degrees); no sun reading
+// (no Home Assistant yet, or no sun integration) means no dimming.
+constexpr float NIGHT_CEILING = 0.35f;
+inline float backlight_ceiling(bool dim_at_night, float sun_elevation) {
+  if (!dim_at_night || std::isnan(sun_elevation)) return 1.0f;
+  return sun_elevation < -3.0f ? NIGHT_CEILING : 1.0f;
+}
+
 // ---- Battery ---------------------------------------------------------------
 
 // Percent from the system-rail voltage, by a single-cell LiPo discharge
@@ -65,6 +94,21 @@ inline int battery_percent(float v) {
   }
   return 100;
 }
+
+// The battery icon (Font Awesome glyphs in LVGL's built-in fonts) for a
+// battery_percent() result: a bolt on USB power, empty when unknown.
+inline const char *battery_icon(int pct) {
+  if (pct > 100) return "\uF0E7";        // USB power
+  if (pct < 0) return "";
+  if (pct >= 88) return "\uF240";        // full
+  if (pct >= 63) return "\uF241";        // three quarters
+  if (pct >= 38) return "\uF242";        // half
+  if (pct >= 13) return "\uF243";        // a quarter
+  return "\uF244";                       // empty
+}
+
+// Under this the main screen's battery meter turns red.
+constexpr int BATTERY_LOW = 15;
 
 // ---- Wi-Fi -----------------------------------------------------------------
 

@@ -27,9 +27,10 @@ flowchart LR
   skip.
 - **Hold** to move to the next speaker or group (with a buzz), **swipe**
   left or right to step through them, or **swipe up** for the full list.
-- **Swipe down** for settings: brightness, click on turn, clock face
-  (analog or digital), Wi-Fi saver, accent color (a touch color ring), and
-  About.
+- **Swipe down** for settings: brightness, click on turn, display (clock
+  face, when the screen turns off, dim at night), Wi-Fi saver, accent color
+  (a touch color ring), and About.
+- **Battery** shows at the top of the screen, and in Home Assistant.
 - **The screen** shows the selected speaker, its volume while you turn, and
   the song, artist and album art from whatever is playing: Spotify, Amazon
   Music on an Echo, or any source on a WiiM.

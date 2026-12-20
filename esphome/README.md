@@ -45,7 +45,6 @@ substitutions in your own config or with `-s` on the command line:
 | `ha_url` | empty (automatic) | Where the knob fetches album art. Empty means the connected Home Assistant on port 8123. |
 | `clock_idle_timeout` | `5` | Seconds idle before the clock shows, when nothing is playing. |
 | `clock_timeout` | `30` | The same, when something is playing. |
-| `screen_timeout` | `120` | Seconds idle before the screen turns off. |
 | `menu_timeout` | `15` | Seconds before the list and settings close. |
 | `author` | `Ryan Clapp` | Shown on the About screen. |
 

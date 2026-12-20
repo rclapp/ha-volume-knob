@@ -169,7 +169,43 @@ static void test_art_url() {
   CHECK_STR(knob::art_url("api/x", "", "1.2.3.4").c_str(), "http://1.2.3.4:8123/api/x");
 }
 
+static void test_battery_icon() {
+  CHECK_STR(battery_icon(101), "\uF0E7");
+  CHECK_STR(battery_icon(-1), "");
+  CHECK_STR(battery_icon(100), "\uF240");
+  CHECK_STR(battery_icon(70), "\uF241");
+  CHECK_STR(battery_icon(50), "\uF242");
+  CHECK_STR(battery_icon(20), "\uF243");
+  CHECK_STR(battery_icon(5), "\uF244");
+  CHECK_STR(battery_icon(0), "\uF244");
+  // Every reading the curve can give has an icon.
+  for (float v = 3.0f; v < 4.6f; v += 0.01f) CHECK_EQ(battery_icon(battery_percent(v))[0] != '\0', true);
+}
+
+static void test_display_settings() {
+  CHECK_EQ(screen_off_seconds(SCREEN_OFF_DEFAULT), 120);
+  CHECK_EQ(screen_off_seconds(0), 30);
+  CHECK_EQ(screen_off_seconds(5), 0);
+  CHECK_EQ(screen_off_seconds(-1), 120);
+  CHECK_EQ(screen_off_seconds(99), 120);
+  CHECK_STR(screen_off_label(5), "Never");
+  CHECK_STR(screen_off_label(42), "2 min");
+  CHECK_EQ(screen_off_next(5, 1), 0);
+  CHECK_EQ(screen_off_next(0, -1), 5);
+  CHECK_EQ(screen_off_next(2, 3), 5);
+  for (int i = 0; i < SCREEN_OFF_CHOICES; i++) CHECK_EQ(screen_off_label(i)[0] != '\0', true);
+  CHECK_EQ(backlight_ceiling(false, -20.0f), 1.0f);
+  CHECK_EQ(backlight_ceiling(true, NAN), 1.0f);
+  CHECK_EQ(backlight_ceiling(true, 10.0f), 1.0f);
+  CHECK_EQ(backlight_ceiling(true, -1.0f), 1.0f);
+  CHECK_EQ(backlight_ceiling(true, -10.0f), NIGHT_CEILING);
+  // Display rows use the same row geometry as Settings.
+  for (int r = 0; r < DISPLAY_ROWS; r++) CHECK_EQ(settings_row_at(58 + 42 * r + 19), r);
+}
+
 int main() {
+  test_display_settings();
+  test_battery_icon();
   test_gestures();
   test_tap_zones();
   test_settings_rows();

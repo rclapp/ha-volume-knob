@@ -216,13 +216,43 @@ the blue of hi-fi meter lights.
 - A short vibration per volume step and on speaker changes, from the
   DRV2605 motor driver, with a setting to turn it off.
 
-### Stage 5: daily use test (about a week)
+**Done in 0.11:** battery meter on the main screen (bolt on USB, red under
+15%), the reading averaged over 30 s, Battery and USB power sensors in Home
+Assistant; a Display page (Settings → Display) with the clock face, a
+screen-off time (30 s to 10 min, or never) and Dim at night (caps the
+backlight at 35% while `sun.sun` is below -3 degrees). Also fixed: a fast
+turn lost detents, because the dial pins were polled once per main loop and
+screen redraws hold it 60-140 ms; they're now counted in an interrupt
+(`knob_dial.h`). Still open: deep sleep on battery, low-battery protection,
+EQ.
+
+### Stage 5: move the music between speakers (owner request)
+
+- From the knob, move what's playing from one speaker or group to another:
+  for example, pick a target in the speaker list and choose "Move music
+  here" rather than only "control this one".
+- Find out what each source allows. Music Assistant has
+  `music_assistant.transfer_queue`; WiiM can join and unjoin groups
+  (`media_player.join` / `unjoin`); Spotify Connect can switch its device
+  (`media_player.select_source`); Alexa Media Player can move Amazon Music
+  between Echos only in some cases.
+- Likely shape: the knob sends a `transfer` event with the target, and the
+  blueprint picks the method for that player, with a fallback message on
+  the knob when the source can't move.
+- **A knob per zone** (owner request): one knob for upstairs, one for
+  downstairs, each cycling only through its own speakers. The blueprint
+  already allows this: each automation is tied to one knob (the event's
+  `device_id`) and has its own speaker list and helper. To do: try it with
+  two knobs, write a "Several knobs" section in the README, and see whether
+  the helper can be made automatic so a second knob is less setup.
+
+### Stage 6: daily use test (about a week)
 
 - Use it normally. Note anything slow, confusing or unreliable.
 - Measure battery life, and how quickly it is usable after sleep.
 - Fix what turns up, then drop the draft label.
 
-### Stage 6: publish
+### Stage 7: publish
 
 - Make the repo public, so the import button works.
 - Write the buying and setup guide, with photos, and credit Rotary Remote.

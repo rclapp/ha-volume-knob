@@ -80,6 +80,20 @@ A test build that confirms every pin before any real features:
 
 Done when every part works. A wrong pin is fixed here.
 
+**Results (20 December 2026): done.**
+
+| Part | Result |
+| --- | --- |
+| Display | Colours in the right order, picture centred. |
+| Dial | 30 detents per full turn (12° each). Clockwise +1, anticlockwise −1. Two pulse pins, not a quadrature encoder (see Hardware). No press. |
+| Touch | Axes the right way round. Edges read x 9–349, y 0–358. Taps register. |
+| Battery | 4.67–4.74 V on USB; 3.96–4.08 V on battery. The side switch powers it off and on. |
+| Backlight | Dims from Home Assistant (15% clearly dimmer). |
+| Wi-Fi | Weak in the metal case: −70 to −81 dBm, usually about −79, with power saving off. Joins the network again within seconds after a power cycle. |
+
+Small fix for later: the Dial sensor has no value until the first click
+after a restart.
+
 ### Stage 2: controls through Home Assistant
 
 - The dial and touch send `esphome.volume_knob` events: detents added up

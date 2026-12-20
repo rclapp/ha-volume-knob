@@ -25,7 +25,16 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.2"
+    version: "0.2.1"
+  on_boot:
+    priority: -100
+    then:
+      # Haptics: take the DRV2605 out of standby, internal trigger, ERM
+      # library A (the chip's defaults otherwise).
+      - lambda: |-
+          bool ok = id(haptic).write_byte(0x01, 0x00);
+          id(haptic).write_byte(0x03, 0x01);
+          ESP_LOGI("haptic", "DRV2605 %s", ok ? "ready" : "not answering");
 
 esp32:
   variant: esp32s3
@@ -152,6 +161,17 @@ script:
             - lvgl.label.update:
                 id: last_label
                 text: "Not connected"
+  # Play one DRV2605 library effect (1 = strong click, 10 = double click,
+  # 14 = strong buzz).
+  - id: haptic_play
+    mode: restart
+    parameters:
+      effect: int
+    then:
+      - lambda: |-
+          id(haptic).write_byte(0x04, effect);
+          id(haptic).write_byte(0x05, 0x00);
+          id(haptic).write_byte(0x0C, 0x01);
   # A first tap waits this long for a second one before it counts as a
   # single press.
   - id: tap_timer
@@ -201,6 +221,13 @@ i2c:
   sda: GPIO11
   scl: GPIO12
   frequency: 400kHz
+  scan: true
+
+# DRV2605 haptic driver, on the touch chip's bus.
+i2c_device:
+  - id: haptic
+    i2c_id: touch_i2c
+    address: 0x5A
 
 touchscreen:
   - platform: cst816
@@ -329,6 +356,7 @@ interval:
           if (held < 600) return;
           id(long_fired) = true;
           id(tap_timer)->stop();
+          id(haptic_play)->execute(1);
           id(send_action)->execute("long_press");
 
 sensor:

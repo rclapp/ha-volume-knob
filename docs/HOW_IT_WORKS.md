@@ -45,7 +45,7 @@ sequenceDiagram
   You->>Knob: turn 3 clicks
   Note over Knob: adds clicks up,<br/>sends at most every 200 ms
   Knob->>HA: event esphome.volume_knob<br/>action: rotate, steps: 3
-  Note over HA: reads the selected speaker<br/>from the Text helper;<br/>group → its members
+  Note over HA: reads the selected speaker from the Text helper<br/>and, for a group, its member speakers
   HA->>Spk: media_player.volume_set<br/>(each speaker +6% from its own level)
   HA->>Knob: show_status(speaker, volume, song, art)
   Knob-->>You: volume number shows for 3 s

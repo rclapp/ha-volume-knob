@@ -122,9 +122,50 @@ player play, pause and skip go to:
 | Follow the selected speaker | The selected speaker or group (or a member, or its volume override) if it's playing; else the chosen player if it's playing; else a paused one with a song. |
 | Whatever is playing | The chosen player if it's playing, else any speaker, group member or override that is; else a paused one with a song. |
 
-Album art comes from the player's `entity_picture`, through Home
-Assistant's media proxy. The knob fetches it from `ha_url` (set when the
-firmware is built), decodes the JPEG and scales it to 172 × 172.
+### Album art
+
+The knob never talks to Spotify, Amazon or the WiiM. Home Assistant gives
+it a path into its own media proxy, and the knob downloads the picture
+from Home Assistant:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Src as Music service<br/>(Spotify, Amazon, WiiM)
+  participant MP as Media player entity
+  participant HA as Home Assistant<br/>blueprint and media proxy
+  participant Knob as Knob (ESPHome)
+  Src-->>MP: new song, cover image URL
+  MP-->>HA: state change: entity_picture is<br/>/api/media_player_proxy/...?token=...
+  HA->>Knob: show_status(..., art_path)
+  alt art_path is the same as last time
+    Note over Knob: keeps the picture it has<br/>(volume changes don't download again)
+  else art_path is empty
+    Note over Knob: shows the music-note placeholder
+  else art_path is new
+    Knob->>HA: GET ha_url + art_path
+    HA->>Src: fetches the cover image
+    Src-->>HA: image
+    HA-->>Knob: image
+    alt a JPEG that downloads
+      Note over Knob: decodes it, scales it to 172 x 172 and shows it
+    else download fails, or not a JPEG
+      Note over Knob: shows the music-note placeholder
+    end
+  end
+```
+
+- **Which player's art** depends on the blueprint's "now playing" setting
+  above.
+- **The path carries a short-lived token** for that one picture, so the
+  knob needs no Home Assistant login.
+- **`ha_url` is set when the firmware is built**
+  (`http://homeassistant.local:8123` by default). If your network doesn't
+  resolve `homeassistant.local`, every download fails and you see the
+  placeholder; set your Home Assistant's IP address in an
+  [extra secure](SECURITY.md#extra-secure-setup) build.
+- **Nothing playing, or a source without a cover** (some radio and line-in
+  sources) also shows the placeholder.
 
 ## The screens
 

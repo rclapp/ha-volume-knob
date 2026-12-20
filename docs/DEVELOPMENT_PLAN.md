@@ -179,6 +179,15 @@ settings screen into an About row, which opens an About screen: network,
 signal, IP address, battery, firmware, uptime, and credits (the `author`
 substitution, and "Built with Claude"). A tap or swipe up goes back.
 
+**Firmware 0.7:** Settings → Accent color opens a hue ring around the
+edge of the screen. Turn the dial (5 degrees a click) or touch and drag
+the ring; tap the middle or swipe up to go back. The hue is kept across
+restarts and recolours the volume arc and number, switches, brightness
+bar, selected-row outline, the analog clock's second hand and the
+credit. Saturation and brightness stay fixed so text stays readable.
+Hue 37 is the original amber; about 200-215 ("Meter blue") is close to
+the blue of hi-fi meter lights.
+
 ### Stage 4: battery and power
 
 - **Screen timeout setting** in the settings screen (for example 30 s, 1

@@ -8,7 +8,7 @@ blueprint:
     speaker groups. Turning the knob steps the volume of the selected speaker.
     For a speaker group, each speaker is stepped separately, so the balance
     between them is kept. A long press moves to the next speaker or group, a
-    press plays or pauses, and a double press skips the track. A touch
+    press plays or pauses. A touch
     screen can send swipes, play or pause, skip back and forward, and pick a
     speaker or group from a list.
 
@@ -188,10 +188,10 @@ actions:
             continue_on_error: true
             target:
               entity_id: "{{ playback }}"
-      - alias: "Double press: next track"
+      - alias: "Next track"
         conditions:
           - condition: template
-            value_template: "{{ knob_action in ['double_press', 'next_track'] }}"
+            value_template: "{{ knob_action == 'next_track' }}"
         sequence:
           - action: media_player.media_next_track
             continue_on_error: true

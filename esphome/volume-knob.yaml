@@ -8,7 +8,6 @@
 #
 # Touch, since the dial has no press:
 #   tap in the middle      press (play or pause)
-#   double tap             double_press (next track)
 #   hold for 0.6 s         long_press (next speaker or group)
 #   swipe left / right     next_target / previous_target
 #   tap the left edge      previous_track
@@ -209,13 +208,6 @@ script:
           id(haptic).write_byte(0x04, effect);
           id(haptic).write_byte(0x05, 0x00);
           id(haptic).write_byte(0x0C, 0x01);
-  # A first tap waits this long for a second one before it counts as a
-  # single press.
-  - id: tap_timer
-    mode: restart
-    then:
-      - delay: 350ms
-      - lambda: 'id(send_action)->execute("press");'
 
 # Backlight, PWM on GPIO 47.
 output:
@@ -313,13 +305,9 @@ touchscreen:
             id(send_action)->execute("next_track");
             return;
           }
-          // Anywhere else: press, or double press if a tap is waiting.
-          if (id(tap_timer)->is_running()) {
-            id(tap_timer)->stop();
-            id(send_action)->execute("double_press");
-          } else {
-            id(tap_timer)->execute();
-          }
+          // Anywhere else: press, at once. Double tap is kept free for
+          // something else later, so no waiting for a second tap.
+          id(send_action)->execute("press");
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
 # GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
@@ -392,7 +380,6 @@ interval:
           }
           if (held < 600) return;
           id(long_fired) = true;
-          id(tap_timer)->stop();
           id(haptic_play)->execute(1);
           id(send_action)->execute("long_press");
 

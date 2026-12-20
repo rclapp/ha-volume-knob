@@ -13,7 +13,7 @@ Home Assistant media player.
   same amount, so the balance between them is kept. A group-wide volume
   change, for example through Spotify, would set every speaker to one level.
 - **Long press** to move to the next speaker or group.
-- **Press** to play or pause, **double press** for the next track.
+- **Press** to play or pause.
 - **On the touch screen:** swipe left or right to change speaker or group,
   tap the album art to play or pause, tap to skip back or forward, or pick a
   speaker or group from a list.
@@ -78,18 +78,18 @@ adds the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | --- | --- | --- |
 | `rotate` | `steps`: clicks, negative to turn down | Steps the volume. |
 | `press`, `play_pause` | | Play or pause. |
-| `double_press`, `next_track` | | Next track. |
+| `next_track` | | Next track. |
 | `previous_track` | | Previous track. |
 | `long_press`, `next_target` | | Next speaker or group. |
 | `previous_target` | | Previous speaker or group. |
 | `select_target` | `index`: position in the list, from 0 | That speaker or group. |
 
 The dial sends `rotate`. It has no push button, so the touch screen sends
-the rest: a tap is `press`, a double tap `double_press`, and holding for
-0.6 s `long_press`; swipes send `next_target` and `previous_target`, and
-taps on the left and right edges `previous_track` and `next_track`. Later
-firmware adds `play_pause` for a tap on the album art and `select_target`
-for a pick from the list.
+the rest: a tap is `press` and holding for 0.6 s `long_press`; swipes send
+`next_target` and `previous_target`, and taps on the left and right edges
+`previous_track` and `next_track`. Later firmware adds `play_pause` for a
+tap on the album art and `select_target` for a pick from the list. Double
+tap is kept free for a later use.
 
 The knob adds up its detents and sends at most one `rotate` event about
 every 200 ms, with the total in `steps`. The blueprint keeps a short queue

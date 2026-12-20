@@ -146,11 +146,16 @@ async def test_other_device_is_ignored(hass, calls):
     assert calls["volume"] == []
 
 
-async def test_press_and_double_press(hass, calls):
+async def test_press(hass, calls):
     await knob(hass, "press")
-    await knob(hass, "double_press")
     assert calls["play_pause"][0].data["entity_id"] == ["media_player.spotify"]
-    assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+async def test_double_press_is_unused(hass, calls):
+    """Double press is kept free for a later use: it does nothing yet."""
+    await knob(hass, "double_press")
+    assert calls["play_pause"] == []
+    assert calls["next"] == []
 
 
 async def test_touch_controls(hass, calls):

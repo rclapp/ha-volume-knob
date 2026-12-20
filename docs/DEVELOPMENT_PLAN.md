@@ -98,7 +98,7 @@ after a restart.
 
 **Results (20 December 2026): done.** Every control works from the knob
 with a plain text screen: turning on a WiiM, an Echo and an Alexa group;
-hold to change speaker (with a buzz); swipes; tap and double tap; edge taps
+hold to change speaker (with a buzz); swipes; tap; edge taps
 for track skips, tested with Spotify playing on a phone. `select_target`
 waits for the speaker list in stage 3.
 

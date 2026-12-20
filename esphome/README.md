@@ -16,7 +16,6 @@ blueprint sends back. Install it like the hardware check below, with
 | --- | --- |
 | Turn the dial | `rotate`, the clicks added up, about every 200 ms |
 | Tap the middle | `press` (play or pause) |
-| Double tap | `double_press` (next track) |
 | Hold for 0.6 s | `long_press` (next speaker or group), with a click from the vibration motor |
 | Swipe left / right | `next_target` / `previous_target` |
 | Tap the left / right edge | `previous_track` / `next_track` |

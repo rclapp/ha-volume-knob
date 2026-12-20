@@ -15,8 +15,12 @@ TARGETS = [GROUP, "media_player.office", "media_player.kitchen"]
 
 
 @pytest.fixture
-async def calls(hass):
-    """Set up the blueprint automation, players and mocked actions."""
+async def calls(hass, request):
+    """Set up the blueprint automation, players and mocked actions.
+
+    Parametrize indirectly to pick the now-playing source (default fixed).
+    """
+    source = getattr(request, "param", "fixed")
     dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(BLUEPRINT, dest)
@@ -76,6 +80,7 @@ async def calls(hass):
                         "targets": TARGETS,
                         "current_target": HELPER,
                         "playback": "media_player.spotify",
+                        "playback_source": source,
                         "step": 2,
                         "volume_entities": {
                             "media_player.alexa_wiim": "media_player.wiim"
@@ -280,3 +285,54 @@ async def test_fast_spin_does_not_pile_up(hass, calls):
     # One turn runs and one waits; the other four are dropped. Each run sets
     # the group's two speakers, and the mock leaves their volumes unchanged.
     assert started == [0.32, 0.52, 0.32, 0.52]
+
+
+
+@pytest.mark.parametrize("calls", ["auto"], indirect=True)
+async def test_auto_source_finds_echo_playing(hass, calls):
+    """Whatever is playing: Spotify idle, Amazon Music on a group member."""
+    hass.states.async_set("media_player.spotify", "idle", {})
+    hass.states.async_set(
+        "media_player.porch", "playing",
+        {"volume_level": 0.5, "media_title": "Amazon song", "entity_picture": "/p"},
+    )
+    await hass.async_block_till_done()
+    calls["status"].clear()
+    await knob(hass, "press")
+    assert calls["play_pause"][0].data["entity_id"] == ["media_player.porch"]
+    status = calls["status"][-1].data
+    assert status["title"] == "Amazon song" and status["playing"] is True
+
+
+@pytest.mark.parametrize("calls", ["auto"], indirect=True)
+async def test_auto_source_prefers_playback_player(hass, calls):
+    hass.states.async_set("media_player.kitchen", "playing", {"volume_level": 0.3})
+    await hass.async_block_till_done()
+    await knob(hass, "next_track")
+    assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+@pytest.mark.parametrize("calls", ["auto"], indirect=True)
+async def test_auto_source_nothing_playing_falls_back(hass, calls):
+    hass.states.async_set("media_player.spotify", "idle", {})
+    await hass.async_block_till_done()
+    await knob(hass, "press")
+    assert calls["play_pause"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_source_uses_selected_speaker(hass, calls):
+    hass.states.async_set("media_player.spotify", "idle", {})
+    hass.states.async_set(
+        "media_player.kitchen", "paused", {"volume_level": 0.3, "media_title": "Radio"}
+    )
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "press")
+    assert calls["play_pause"][0].data["entity_id"] == ["media_player.kitchen"]
+    # A speaker with nothing on falls back to the player above when it plays.
+    hass.states.async_set("media_player.spotify", "playing", {"media_title": "Song"})
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "next_track")
+    assert calls["next"][0].data["entity_id"] == ["media_player.spotify"]

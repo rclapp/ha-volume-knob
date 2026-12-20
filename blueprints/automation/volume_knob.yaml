@@ -55,11 +55,32 @@ blueprint:
       name: Now playing player
       description: >
         The player whose song is shown and controlled, for example your
-        Spotify player. It can also be one of the speakers above.
+        Spotify player. It can also be one of the speakers above. With the
+        source below set to follow the speaker or to whatever is playing,
+        this player is the fallback.
       selector:
         entity:
           filter:
             - domain: media_player
+    playback_source:
+      name: Now playing source
+      description: >
+        Which player's song the knob shows and controls (play, pause, skip).
+        "Whatever is playing" checks the player above first, then every
+        speaker and group (with their members and volume overrides), so
+        Amazon Music on an Echo or a source on a WiiM works with no changes.
+        "Follow the selected speaker" uses what the selected speaker or
+        group is playing, then the player above if it is playing.
+      default: fixed
+      selector:
+        select:
+          options:
+            - label: Always the player above
+              value: fixed
+            - label: Follow the selected speaker
+              value: follow
+            - label: Whatever is playing
+              value: auto
     step:
       name: Volume per click
       description: How much one click of the knob changes the volume.
@@ -102,6 +123,7 @@ variables:
   targets: !input targets
   helper: !input current_target
   playback: !input playback
+  source: !input playback_source
   step: !input step
   overrides: !input volume_entities
   node: !input knob_node
@@ -144,6 +166,32 @@ actions:
           {% if e not in ns.out %}{% set ns.out = ns.out + [e] %}{% endif %}
         {% endfor %}
         {{ ns.out }}
+      sp: "{{ target }}"
+      # The player whose song is shown and controlled, for speaker sp.
+      player: &now_playing >-
+        {% set ns = namespace(c=[], paused=[]) %}
+        {% set roots = [playback] + targets if source == 'auto' else [sp] %}
+        {% for r in roots %}
+          {% set m = state_attr(r, 'speaker_group_members') %}
+          {% for p in [r] + (m if m is list else []) %}
+            {% set o = overrides.get(p, p) if overrides is mapping else p %}
+            {% for e in [p, o] %}
+              {% if e not in ns.c %}{% set ns.c = ns.c + [e] %}{% endif %}
+            {% endfor %}
+          {% endfor %}
+        {% endfor %}
+        {% for e in ns.c %}
+          {% if is_state(e, 'paused') and state_attr(e, 'media_title') %}
+            {% set ns.paused = ns.paused + [e] %}
+          {% endif %}
+        {% endfor %}
+        {% set on = ns.c | select('is_state', 'playing') | list %}
+        {% if source not in ['follow', 'auto'] %}{{ playback }}
+        {% elif on %}{{ on[0] }}
+        {% elif source == 'follow' and is_state(playback, 'playing') %}{{ playback }}
+        {% elif ns.paused %}{{ ns.paused[0] }}
+        {% elif source == 'follow' %}{{ sp }}
+        {% else %}{{ playback }}{% endif %}
   - choose:
       - alias: "Turn: step every speaker by the same amount"
         conditions:
@@ -187,7 +235,7 @@ actions:
           - action: media_player.media_play_pause
             continue_on_error: true
             target:
-              entity_id: "{{ playback }}"
+              entity_id: "{{ player }}"
       - alias: "Next track"
         conditions:
           - condition: template
@@ -196,7 +244,7 @@ actions:
           - action: media_player.media_next_track
             continue_on_error: true
             target:
-              entity_id: "{{ playback }}"
+              entity_id: "{{ player }}"
       - alias: "Previous track"
         conditions:
           - condition: template
@@ -205,7 +253,7 @@ actions:
           - action: media_player.media_previous_track
             continue_on_error: true
             target:
-              entity_id: "{{ playback }}"
+              entity_id: "{{ player }}"
       - alias: "Pick from the list: choose a speaker or group by position"
         conditions:
           - condition: template
@@ -256,6 +304,8 @@ actions:
             {{ shown_players | reject('is_state', ['unavailable', 'unknown'])
                | map('state_attr', 'volume_level') | select('number')
                | list }}
+          sp: "{{ shown }}"
+          player: *now_playing
       - action: "esphome.{{ node }}_show_status"
         continue_on_error: true
         data:
@@ -273,7 +323,7 @@ actions:
           volume: >-
             {{ ((levels | sum / levels | count) * 100) | round | int
                if levels | count > 0 else -1 }}
-          playing: "{{ is_state(playback, 'playing') }}"
-          title: "{{ state_attr(playback, 'media_title') or '' }}"
-          artist: "{{ state_attr(playback, 'media_artist') or '' }}"
-          art_path: "{{ state_attr(playback, 'entity_picture') or '' }}"
+          playing: "{{ is_state(player, 'playing') }}"
+          title: "{{ state_attr(player, 'media_title') or '' }}"
+          artist: "{{ state_attr(player, 'media_artist') or '' }}"
+          art_path: "{{ state_attr(player, 'entity_picture') or '' }}"

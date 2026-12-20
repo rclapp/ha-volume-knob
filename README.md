@@ -54,6 +54,7 @@ Open **Rotary volume knob (draft)** and choose:
 | Speakers and groups | The players to control, in the order a long press steps through them. |
 | Current target helper | The Text helper from step 1. |
 | Now playing player | The player whose song is shown, for example your Spotify player. |
+| Now playing source | **Always the player above** (default); **Follow the selected speaker**: what the selected speaker or group is playing, else the player above if it is playing; or **Whatever is playing**: the player above if it plays, else any speaker, group member or volume override that does. The last two pick up Amazon Music on an Echo, or any source on a WiiM, with no other setup. |
 | Volume per click | 2% by default. |
 | Volume overrides | Optional. Set a speaker's volume through another entity, for example a WiiM's Alexa entity through its WiiM entity, which responds faster. |
 | Knob ESPHome name | Optional. The knob's ESPHome name, to send status to its screen. |

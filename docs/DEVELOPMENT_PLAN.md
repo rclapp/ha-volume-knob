@@ -343,3 +343,8 @@ The knob has a built-in battery, so this matters.
   allowed by a tap on the screen ("No Wi-Fi. Tap to allow setup").
 - A GitHub bug-report form asking for firmware version, setup, speakers,
   traces and logs.
+- Tested on the owner's knob (2026-12-20): installed over USB; album art
+  downloaded from the connected Home Assistant with no setup; then the
+  site's Install button (with erase) flashed 0.10.0, Wi-Fi was skipped, and
+  Home Assistant's Improv via BLE discovery set the Wi-Fi after a tap on
+  the knob. The knob rejoined Home Assistant on its own.

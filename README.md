@@ -84,10 +84,12 @@ adds the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `previous_target` | | Previous speaker or group. |
 | `select_target` | `index`: position in the list, from 0 | That speaker or group. |
 
-The dial sends `rotate`, `press`, `double_press` and `long_press`. The touch
-screen sends the rest: `next_target` and `previous_target` for swipes,
-`play_pause` for a tap on the album art, `previous_track` and `next_track`
-for the skip buttons, and `select_target` for a pick from the list.
+The dial sends `rotate`. It has no push button, so the touch screen sends
+the rest: a tap is `press`, a double tap `double_press`, and holding for
+0.7 s `long_press`; swipes send `next_target` and `previous_target`, and
+taps on the left and right edges `previous_track` and `next_track`. Later
+firmware adds `play_pause` for a tap on the album art and `select_target`
+for a pick from the list.
 
 The knob adds up its detents and sends at most one `rotate` event about
 every 200 ms, with the total in `steps`. The blueprint keeps a short queue

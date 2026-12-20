@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        config: [volume-knob-hwcheck]
+        config: [volume-knob, volume-knob-hwcheck]
     steps:
       - uses: actions/checkout@v4
 

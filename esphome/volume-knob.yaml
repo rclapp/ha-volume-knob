@@ -1,0 +1,415 @@
+# Stage 2: controls through Home Assistant, for the GUITION JC3636K518 /
+# Waveshare ESP32-S3-Knob-Touch-LCD-1.8 rotary knob.
+#
+# The dial and the touch screen fire esphome.volume_knob events (see the
+# event table in the repo's README). The screen is plain text: what the
+# blueprint sends back through the show_status action, and the last event
+# sent, for testing.
+#
+# Touch, since the dial has no press:
+#   tap in the middle      press (play or pause)
+#   double tap             double_press (next track)
+#   hold for 0.7 s         long_press (next speaker or group)
+#   swipe left / right     next_target / previous_target
+#   tap the left edge      previous_track
+#   tap the right edge     next_track
+
+substitutions:
+  name: volume-knob
+  friendly_name: Volume Knob
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.12.0
+  name_add_mac_suffix: false
+  project:
+    name: rclapp.volume-knob
+    version: "0.2"
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  actions:
+    # Called by the blueprint after every change, as
+    # esphome.volume_knob_show_status.
+    - action: show_status
+      variables:
+        target_name: string
+        target_index: int
+        target_count: int
+        volume: int
+        playing: bool
+        title: string
+        artist: string
+        art_path: string
+      then:
+        - lvgl.label.update:
+            id: target_label
+            text: !lambda "return target_name;"
+        - lvgl.label.update:
+            id: position_label
+            text: !lambda |-
+              return std::to_string(target_index + 1) + " of " +
+                     std::to_string(target_count);
+        - lvgl.label.update:
+            id: volume_label
+            text: !lambda |-
+              return volume < 0 ? std::string("--")
+                                : std::to_string(volume) + "%";
+        - lvgl.label.update:
+            id: song_label
+            text: !lambda |-
+              if (title.empty()) return std::string("");
+              return artist.empty() ? title : title + " - " + artist;
+        - lvgl.label.update:
+            id: playing_label
+            text: !lambda 'return playing ? "Playing" : "Paused";'
+
+ota:
+  - platform: esphome
+  - platform: web_server
+
+web_server:
+  port: 80
+  version: 3
+
+wifi:
+  # Power saving off: the metal case weakens the signal (about -80 dBm),
+  # and a radio that never sleeps keeps a weak link steadier. Costs some
+  # battery; revisit in the battery and power stage.
+  power_save_mode: none
+  ap:
+    ssid: "Volume Knob Setup"
+
+captive_portal:
+
+improv_serial:
+
+globals:
+  # Dial detents not yet sent.
+  - id: pending_steps
+    type: int
+    initial_value: "0"
+  - id: sent_steps
+    type: int
+    initial_value: "0"
+  # The touch in progress.
+  - id: touch_down
+    type: bool
+    initial_value: "false"
+  - id: long_fired
+    type: bool
+    initial_value: "false"
+  - id: touch_start_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: touch_x0
+    type: int
+    initial_value: "0"
+  - id: touch_y0
+    type: int
+    initial_value: "0"
+  - id: touch_x
+    type: int
+    initial_value: "0"
+  - id: touch_y
+    type: int
+    initial_value: "0"
+
+script:
+  # Fire one esphome.volume_knob event. Dropped while Home Assistant isn't
+  # connected, so nothing is replayed late.
+  - id: send_action
+    mode: queued
+    max_runs: 5
+    parameters:
+      name: string
+    then:
+      - if:
+          condition: api.connected
+          then:
+            - homeassistant.event:
+                event: esphome.volume_knob
+                data:
+                  action: !lambda "return name;"
+            - lvgl.label.update:
+                id: last_label
+                text: !lambda 'return "Sent " + name;'
+          else:
+            - lvgl.label.update:
+                id: last_label
+                text: "Not connected"
+  # A first tap waits this long for a second one before it counts as a
+  # single press.
+  - id: tap_timer
+    mode: restart
+    then:
+      - delay: 350ms
+      - lambda: 'id(send_action)->execute("press");'
+
+# Backlight, PWM on GPIO 47.
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin: GPIO47
+    frequency: 50kHz
+    min_power: 0.10
+    zero_means_zero: false
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0s
+
+# Display: ST77916, 360 x 360, quad SPI.
+spi:
+  id: display_qspi
+  type: quad
+  clk_pin: GPIO13
+  data_pins: [GPIO15, GPIO16, GPIO17, GPIO18]
+
+display:
+  - platform: mipi_spi
+    id: knob_display
+    model: JC3636W518V2
+    spi_id: display_qspi
+    cs_pin: GPIO14
+    reset_pin: GPIO21
+    auto_clear_enabled: false
+    update_interval: never
+
+# Touch: CST816 on I2C. Gestures are worked out here rather than with
+# LVGL buttons, so one touch only ever sends one event.
+i2c:
+  id: touch_i2c
+  sda: GPIO11
+  scl: GPIO12
+  frequency: 400kHz
+
+touchscreen:
+  - platform: cst816
+    id: knob_touch
+    i2c_id: touch_i2c
+    interrupt_pin: GPIO9
+    reset_pin: GPIO10
+    on_touch:
+      - lambda: |-
+          id(touch_down) = true;
+          id(long_fired) = false;
+          id(touch_start_ms) = millis();
+          id(touch_x0) = id(touch_x) = touch.x;
+          id(touch_y0) = id(touch_y) = touch.y;
+    on_update:
+      - lambda: |-
+          if (!touches.empty()) {
+            id(touch_x) = touches[0].x;
+            id(touch_y) = touches[0].y;
+          }
+    on_release:
+      - lambda: |-
+          if (!id(touch_down)) return;
+          id(touch_down) = false;
+          if (id(long_fired)) return;
+          int dx = id(touch_x) - id(touch_x0);
+          int dy = id(touch_y) - id(touch_y0);
+          // Swipe: at least 40 px across, clearly more across than down.
+          if (abs(dx) >= 40 && abs(dx) > 2 * abs(dy)) {
+            id(send_action)->execute(dx < 0 ? "next_target" : "previous_target");
+            return;
+          }
+          // Moved but not a clear swipe: ignore.
+          if (abs(dx) > 25 || abs(dy) > 25) return;
+          // Taps on the left and right edges skip tracks.
+          bool middle_band = id(touch_y0) > 110 && id(touch_y0) < 250;
+          if (middle_band && id(touch_x0) < 90) {
+            id(send_action)->execute("previous_track");
+            return;
+          }
+          if (middle_band && id(touch_x0) > 270) {
+            id(send_action)->execute("next_track");
+            return;
+          }
+          // Anywhere else: press, or double press if a tap is waiting.
+          if (id(tap_timer)->is_running()) {
+            id(tap_timer)->stop();
+            id(send_action)->execute("double_press");
+          } else {
+            id(tap_timer)->execute();
+          }
+
+# Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
+# GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
+# board). 30 detents per turn.
+binary_sensor:
+  - platform: gpio
+    id: dial_cw_pulse
+    internal: true
+    pin:
+      number: GPIO8
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on_off: 2ms
+    on_press:
+      - lambda: "id(pending_steps) += 1;"
+  - platform: gpio
+    id: dial_ccw_pulse
+    internal: true
+    pin:
+      number: GPIO7
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on_off: 2ms
+    on_press:
+      - lambda: "id(pending_steps) -= 1;"
+
+interval:
+  # Send the detents added up since the last turn, at most every 200 ms.
+  # Turns while Home Assistant isn't connected are dropped.
+  - interval: 200ms
+    then:
+      - if:
+          condition:
+            lambda: "return id(pending_steps) != 0;"
+          then:
+            - lambda: |-
+                id(sent_steps) = id(pending_steps);
+                id(pending_steps) = 0;
+            - if:
+                condition: api.connected
+                then:
+                  - homeassistant.event:
+                      event: esphome.volume_knob
+                      data:
+                        action: rotate
+                        steps: !lambda "return id(sent_steps);"
+                  - lvgl.label.update:
+                      id: last_label
+                      text: !lambda |-
+                        return std::string("Sent rotate ") +
+                               (id(sent_steps) > 0 ? "+" : "") +
+                               std::to_string(id(sent_steps));
+  # Long press: held 0.7 s without moving.
+  - interval: 50ms
+    then:
+      - lambda: |-
+          if (!id(touch_down) || id(long_fired)) return;
+          if (millis() - id(touch_start_ms) < 700) return;
+          if (abs(id(touch_x) - id(touch_x0)) > 25 ||
+              abs(id(touch_y) - id(touch_y0)) > 25) return;
+          id(long_fired) = true;
+          id(tap_timer)->stop();
+          id(send_action)->execute("long_press");
+
+sensor:
+  # Battery: system rail through a 1:2 divider on GPIO 1.
+  - platform: adc
+    id: battery_voltage
+    name: Battery voltage
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: 5s
+    accuracy_decimals: 2
+    filters:
+      - multiply: 2.0
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    update_interval: 30s
+  - platform: uptime
+    name: Uptime
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: IP address
+
+# Plain text screen.
+lvgl:
+  displays: [knob_display]
+  touchscreens: [knob_touch]
+  buffer_size: 25%
+  pages:
+    - id: main_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            id: position_label
+            align: CENTER
+            y: -115
+            text_color: 0x808080
+            text_font: montserrat_16
+            text: ""
+        - label:
+            id: target_label
+            align: CENTER
+            y: -85
+            width: 260
+            long_mode: DOT
+            text_align: CENTER
+            text_color: 0xFFFFFF
+            text_font: montserrat_24
+            text: "Volume Knob"
+        - label:
+            id: volume_label
+            align: CENTER
+            y: -30
+            text_color: 0xFFC000
+            text_font: montserrat_48
+            text: "--"
+        - label:
+            align: LEFT_MID
+            x: 30
+            y: 0
+            text_color: 0x808080
+            text_font: montserrat_24
+            text: ""
+        - label:
+            align: RIGHT_MID
+            x: -30
+            y: 0
+            text_color: 0x808080
+            text_font: montserrat_24
+            text: ""
+        - label:
+            id: song_label
+            align: CENTER
+            y: 30
+            width: 260
+            long_mode: DOT
+            text_align: CENTER
+            text_color: 0xFFFFFF
+            text_font: montserrat_16
+            text: ""
+        - label:
+            id: playing_label
+            align: CENTER
+            y: 60
+            text_color: 0x808080
+            text_font: montserrat_16
+            text: ""
+        - label:
+            id: last_label
+            align: CENTER
+            y: 105
+            text_color: 0x2080FF
+            text_font: montserrat_16
+            text: "Turn or tap to test"

@@ -1,7 +1,27 @@
 # Knob firmware (ESPHome)
 
 > [!WARNING]
-> **Draft.** Only the stage 1 hardware check exists so far.
+> **Draft.** Stage 2: the controls work through Home Assistant, with a
+> plain text screen.
+
+## Stage 2: controls
+
+`volume-knob.yaml` fires `esphome.volume_knob` events for the blueprint
+(see the event table in the [main README](../README.md)) and shows what the
+blueprint sends back. Install it like the hardware check below, with
+`volume-knob.factory.bin`, or update a knob already on Wi-Fi with
+`volume-knob.ota.bin` from its web page.
+
+| Do | Sends |
+| --- | --- |
+| Turn the dial | `rotate`, the clicks added up, about every 200 ms |
+| Tap the middle | `press` (play or pause) |
+| Double tap | `double_press` (next track) |
+| Hold for 0.7 s | `long_press` (next speaker or group) |
+| Swipe left / right | `next_target` / `previous_target` |
+| Tap the left / right edge | `previous_track` / `next_track` |
+
+The bottom line of the screen shows the last event sent, for testing.
 
 ## Stage 1: hardware check
 

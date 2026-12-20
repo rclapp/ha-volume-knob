@@ -153,6 +153,12 @@ Done when every control works from the knob, with only a plain text screen.
 
 ### Stage 4: battery and power
 
+- **Standing clock** when nothing is playing: show the time (from Home
+  Assistant's clock) instead of an empty art box, dimmed, so the knob is
+  useful on a shelf. Decide whether it replaces screen-off or comes before
+  it.
+- **Screen timeout setting** in the settings screen (for example 30 s, 1
+  min, 5 min, never), kept across restarts, instead of the fixed 60 s.
 - **Idea from stage 3 testing:** a sound visualizer around the album art.
   Spotify and Home Assistant don't expose the audio, so it would be an
   animation that follows playback state (and maybe tempo from track

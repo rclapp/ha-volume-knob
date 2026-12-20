@@ -54,8 +54,15 @@ Upload over Wi-Fi takes about 20 s.
   `esphome/secrets.yaml` and per-device configs in `esphome/*.local.yaml`,
   both git-ignored. Don't put a home's IP addresses in committed files;
   pass `ha_url` with `-s` or in a local config.
-- **Keep the shared firmware secure:** no `web_server` OTA, no hard-coded
-  keys. See `docs/SECURITY.md`.
+- **Keep the shared firmware secure:** no `web_server` OTA, no
+  `platform: esphome` upload port, no hard-coded keys. Updates come only
+  through the `http_request` updater from GitHub Pages, with
+  `verify_ssl: true`. The ids `github_ota` and `github_update` are used by
+  the extra-secure configs' `!remove`; don't rename them. See
+  `docs/SECURITY.md`.
+- **Every push to `main` that touches `esphome/` ships firmware** to the
+  site; standard knobs offer it when `project: version` changes. Bump the
+  version only for firmware you mean testers to install.
 - **Test volume changes only on speakers with nothing playing.**
 - **Give Home Assistant config as complete, paste-ready YAML,** not
   snippets.

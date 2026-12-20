@@ -59,6 +59,8 @@
   .btn { display: inline-block; padding: .7rem 1.1rem; border-radius: 999px; font-weight: 600; text-decoration: none; font-size: .95rem; }
   .btn.primary { background: var(--accent); color: #111; }
   .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  button.btn { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
+  .install { margin: 1.2rem 0; }
   footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; text-align: center; padding: 2rem 1.5rem 3rem; }
   @media (max-width: 760px) {
     header.hero { grid-template-columns: 1fr; padding-top: 3rem; gap: 2rem; }
@@ -222,11 +224,31 @@ Wi-Fi in about 20 seconds a time.</p>
   now has its own unit tests.</li>
 </ul>
 
+<h2>Try it</h2>
+<ol>
+  <li>Back up the factory firmware (<a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">two minutes</a>).</li>
+  <li>Plug the knob into this computer with USB-C and click <b>Install</b>
+  (Chrome or Edge on a computer). It asks for your Wi-Fi at the end.</li>
+  <li>Home Assistant finds the knob: click <b>Add</b>, then import the
+  <a href="https://github.com/rclapp/ha-volume-knob#install">blueprint</a>.</li>
+</ol>
+<p class="install">
+  <esp-web-install-button manifest="firmware/volume-knob.manifest.json">
+    <button slot="activate" class="btn primary">Install</button>
+    <span slot="unsupported">Your browser can't install over USB. Use Chrome or Edge on a computer.</span>
+    <span slot="not-allowed">Installing needs this page over HTTPS.</span>
+  </esp-web-install-button>
+</p>
+<p>New versions show up in Home Assistant as an update for the knob:
+click <b>Install</b> there. No USB, no ESPHome Builder.</p>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+
 <div class="callout">
   <p><strong>Is it safe?</strong> The knob has no internet ports and no cloud.
-  Since firmware 0.8 there's no web page to upload firmware through, and once
-  you adopt it in Home Assistant's ESPHome Builder it gets its own encryption
-  key. The <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
+  Nothing on your network can upload firmware to it: no web page, no upload
+  port. It only installs updates from this project, downloaded over HTTPS,
+  with a checksum. For your own encryption key there's an "extra secure"
+  setup. The <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
   have the details.</p>
   <p><strong>Can I go back?</strong> Yes. Back up the factory firmware first;
   it takes two minutes. The ESP32-S3 can't be bricked by a firmware install.

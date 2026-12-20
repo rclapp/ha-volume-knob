@@ -1,10 +1,17 @@
-name: Blog (GitHub Pages)
+name: Site and firmware (GitHub Pages)
+
+# Publishes the blog and the knob's firmware together. Knobs check
+# firmware/volume-knob.manifest.json every 6 hours and Home Assistant
+# offers the update when its version is newer; the site's Install button
+# flashes new knobs from the same files.
 
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "esphome/**"
+      - "scripts/make_manifest.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -25,6 +32,33 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache ESPHome toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-esphome-2026.12.1-${{ runner.os }}
+
+      - name: Install ESPHome
+        run: pip install esphome==2026.12.1
+
+      - name: Build firmware
+        run: esphome compile esphome/volume-knob.yaml
+
+      - name: Add firmware and manifest to the site
+        run: |
+          mkdir -p site/firmware
+          cp "$(find esphome/.esphome/build -name firmware.factory.bin | head -n 1)" site/firmware/volume-knob.factory.bin
+          cp "$(find esphome/.esphome/build -name firmware.ota.bin | head -n 1)" site/firmware/volume-knob.ota.bin
+          python scripts/make_manifest.py esphome/volume-knob.yaml \
+            site/firmware/volume-knob.factory.bin site/firmware/volume-knob.ota.bin \
+            site/firmware/volume-knob.manifest.json
+          ls -l site/firmware
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

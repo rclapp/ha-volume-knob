@@ -51,7 +51,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.8.0"
+    version: "0.9.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -166,13 +166,25 @@ api:
             lra: !lambda "return lra;"
             effect: !lambda "return effect;"
 
-# Security: no web page and no web upload, so the open setup hotspot can't
-# be used to flash the knob. This shared config has no keys in it; adopt
-# the knob in Home Assistant's ESPHome Builder (it offers "Adopt" once the
-# knob is on Wi-Fi), which adds a unique API encryption key and OTA
-# password for your device. See docs/HOW_IT_WORKS.md, "Security".
+# Security and updates (see docs/SECURITY.md):
+# - No web page and no network upload port, so nobody on the network or
+#   on the setup hotspot can flash this knob.
+# - Updates come only from this project: Home Assistant shows an update
+#   when a new version is published, and the knob downloads it over HTTPS
+#   (certificate checked) from GitHub Pages and checks its MD5.
+# - For your own encryption key ("extra secure"), build a config that
+#   includes this one; it turns this updater off and adds an encrypted
+#   upload port. See docs/SECURITY.md.
 ota:
-  - platform: esphome
+  - platform: http_request
+    id: github_ota
+
+update:
+  - platform: http_request
+    id: github_update
+    name: Firmware
+    source: https://rclapp.github.io/ha-volume-knob/firmware/volume-knob.manifest.json
+    update_interval: 6h
 
 dashboard_import:
   package_import_url: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
@@ -196,7 +208,9 @@ time:
 
 http_request:
   timeout: 10s
-  verify_ssl: false
+  # Checks HTTPS certificates (firmware updates from GitHub Pages). Album
+  # art from a plain http:// ha_url is unaffected.
+  verify_ssl: true
 
 globals:
   # Dial detents not yet sent.

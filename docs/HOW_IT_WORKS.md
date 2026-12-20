@@ -175,7 +175,8 @@ how each stage was tested.
 | Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
 | Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP branch `test/knob-combined` |
 | Network | The knob must reach Home Assistant over HTTP for album art | |
-| Building firmware | About 2 GB of free memory; a computer, or a Home Assistant with 4 GB+ RAM | A Mac. A 2 GB Raspberry Pi CM4 running Home Assistant ran out of memory |
+| Internet for updates | The knob fetches updates from GitHub Pages over HTTPS | |
+| Building firmware (extra secure setup only) | About 2 GB of free memory; a computer, or a Home Assistant with 4 GB+ RAM | A Mac. A 2 GB Raspberry Pi CM4 running Home Assistant ran out of memory |
 
 ## Limits
 
@@ -201,15 +202,18 @@ Known limits, roughly in order of how much you'd notice them:
 - **One knob per automation.** For a second knob, make a second helper and
   automation.
 - **`ha_url` is set at build time.** If `homeassistant.local` doesn't
-  resolve on your network, set your Home Assistant's IP address in your
-  adopted config.
+  resolve on your network, use the
+  [extra secure setup](SECURITY.md#extra-secure-setup), which lets you set
+  your Home Assistant's IP address.
 
 ## Troubleshooting
 
 | Problem | Try |
 | --- | --- |
 | "No speakers yet" in the list | Set **Knob ESPHome name** in the automation, and check the automation's traces. Re-import the blueprint if you just updated it (GitHub can serve the old file for about 5 minutes). |
-| Album art never shows | Set `ha_url` to your Home Assistant's IP address and rebuild. |
+| Album art never shows | Your network may not resolve `homeassistant.local`. Set `ha_url` to your Home Assistant's IP address in an [extra secure](SECURITY.md#extra-secure-setup) build. |
+| No firmware update offered | The knob checks every 6 hours; restart it to check now. Knobs on the extra secure setup never get GitHub updates, by design. |
+| Update fails | Check the knob's logs for "Failed to fetch manifest" (no internet, or the time isn't set yet after a restart: wait a minute and retry). |
 | "Not connected" | The knob isn't connected to Home Assistant: check the ESPHome integration, and Wi-Fi signal under Settings → About. |
 | Screen stays dark after a restart | Firmware 0.7.1 and later always start lit. Touch or turn to wake. |
 | ESPHome Builder install fails right after "Downloading ESP-IDF" | Home Assistant ran out of memory (check **Settings → System → Logs → Host** for "Out of memory"). Build on a computer instead, or stop large add-ons first. |

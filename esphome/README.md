@@ -13,18 +13,21 @@ Before the first install, **back up the factory firmware**: see
 
 ## Install the prebuilt firmware
 
-GitHub builds both configs on every push to `main` and attaches them to the
+GitHub builds the firmware on every push to `main` and publishes it on the
+project site, where knobs and the Install button get it:
+
+- `firmware/volume-knob.manifest.json`: the version and checksum. Standard
+  knobs check it every 6 hours, and Home Assistant offers the update.
+- `firmware/volume-knob.factory.bin`: for the first install over USB.
+- `firmware/volume-knob.ota.bin`: the same firmware for updates.
+
+To ship an update, bump `project: version` in `volume-knob.yaml`; knobs
+only offer an update when the version changes. The
 [**Latest knob firmware**](https://github.com/rclapp/ha-volume-knob/releases/tag/firmware-latest)
-release:
+release also has both configs' files, including the hardware check.
 
-- `volume-knob.factory.bin`: for the first install over USB, from
-  [ESPHome Web](https://web.esphome.io) in Chrome or Edge.
-- `volume-knob.ota.bin`: the same firmware for updates.
-
-The main [README](../README.md#install) has the steps. After the first
-install, **adopt** the knob in Home Assistant's ESPHome Builder: it gives
-your knob its own encryption key and update password, and from then on you
-update it from the Builder. See [Security](../docs/SECURITY.md).
+For your own encryption key, see
+[Extra secure setup](../docs/SECURITY.md#extra-secure-setup).
 
 ## Build it yourself
 

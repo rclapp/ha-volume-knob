@@ -1,0 +1,60 @@
+"""The firmware manifest the knob's updater and the site's installer read."""
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import make_manifest  # noqa: E402
+
+CONFIG = ROOT / "esphome" / "volume-knob.yaml"
+
+
+def test_reads_the_project_version_from_the_shared_config():
+    v = make_manifest.project_version(CONFIG.read_text())
+    assert all(p.isdigit() for p in v.split(".")) and v.count(".") == 2
+
+
+def test_missing_version_is_an_error():
+    with pytest.raises(ValueError):
+        make_manifest.project_version("esphome:\n  name: x\n")
+
+
+def test_manifest_has_what_esphome_update_needs():
+    m = make_manifest.build_manifest("1.2.3", "f.bin", "o.bin", b"firmware")
+    assert m["name"] and m["version"] == "1.2.3"
+    (build,) = m["builds"]
+    # ESPHome compares chipFamily to the firmware's variant string.
+    assert build["chipFamily"] == "ESP32-S3"
+    assert build["ota"]["path"] == "o.bin"
+    assert build["ota"]["md5"] == hashlib.md5(b"firmware").hexdigest()
+
+
+def test_manifest_has_what_the_browser_installer_needs():
+    m = make_manifest.build_manifest("1.2.3", "f.bin", "o.bin", b"x")
+    assert m["builds"][0]["parts"] == [{"path": "f.bin", "offset": 0}]
+
+
+def test_firmware_points_at_the_published_manifest():
+    text = CONFIG.read_text()
+    assert "source: https://rclapp.github.io/ha-volume-knob/firmware/volume-knob.manifest.json" in text
+    assert "verify_ssl: true" in text
+    # No network upload port in the shared firmware.
+    assert "platform: esphome" not in text.split("\nota:")[1].split("\n\n")[0]
+
+
+def test_command_line(tmp_path):
+    (tmp_path / "f.bin").write_bytes(b"factory")
+    (tmp_path / "o.bin").write_bytes(b"ota")
+    out = tmp_path / "m.json"
+    subprocess.run(
+        [sys.executable, ROOT / "scripts" / "make_manifest.py", CONFIG,
+         tmp_path / "f.bin", tmp_path / "o.bin", out],
+        check=True, capture_output=True,
+    )
+    m = json.loads(out.read_text())
+    assert m["builds"][0]["ota"]["md5"] == hashlib.md5(b"ota").hexdigest()

@@ -1,0 +1,36 @@
+# "Extra secure" knob: the shared firmware plus your own encryption key.
+#
+# Copy this file to volume-knob.local.yaml (git-ignored), create
+# secrets.yaml next to it (see below), then build and upload from a
+# computer:
+#   esphome -s ha_url http://<home-assistant-ip>:8123 run volume-knob.local.yaml
+#
+# secrets.yaml:
+#   api_encryption_key: "<output of: openssl rand -base64 32>"
+#   ap_password: "<any password, 8+ characters>"
+#
+# Differences from the standard firmware:
+# - Home Assistant talks to the knob encrypted, with your key; nothing else
+#   on the network can.
+# - Updates come from your own builds, over an encrypted upload port.
+# - The automatic GitHub updater is removed. It installs the standard
+#   firmware, which doesn't have your key.
+# Keep your secrets.yaml: you need the key for every future build.
+packages:
+  knob: !include volume-knob.yaml
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    encryption: {}
+  - id: !remove github_ota
+
+update:
+  - id: !remove github_update
+
+wifi:
+  ap:
+    password: !secret ap_password

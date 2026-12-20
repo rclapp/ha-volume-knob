@@ -1,7 +1,7 @@
 # Development plan
 
 Status, 20 December 2026: stages 0 to 3 are done and in daily use
-(firmware 0.8). Reviewed for code and security before sharing; see
+(firmware 0.9). Reviewed for code and security before sharing; see
 [the review](reviews/2026-12-20-review.md). Stage 4 (battery and power) is
 next.
 
@@ -301,3 +301,17 @@ The knob has a built-in battery, so this matters.
   `knob_logic.h`, with native unit tests.
 - Blueprint ignores position-only player updates (they could push out
   knob turns).
+
+## Firmware 0.9 (updates from GitHub)
+
+- Standard firmware updates itself through Home Assistant: an `update`
+  entity checks `firmware/volume-knob.manifest.json` on GitHub Pages every
+  6 hours and installs over HTTPS with the certificate checked and an MD5.
+- No network upload port in the standard firmware (`platform: esphome`
+  removed), so nothing on the network can flash it.
+- Optional "extra secure" setup (own API key, encrypted upload port, no
+  GitHub updater): `esphome/volume-knob-secure.example.yaml` and
+  `docs/SECURITY.md`.
+- The site has an ESP Web Tools Install button using the same manifest.
+- Found while testing: the ESPHome Builder runs out of memory on a 2 GB
+  Home Assistant, which is why the standard path needs no build at all.

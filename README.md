@@ -40,8 +40,8 @@ flowchart LR
 | --- | --- |
 | **The knob** | GUITION **JC3636K518C-I-YR1** (with built-in battery), sold on AliExpress as "1.85-inch knob screen ESP32-S3 development board", about $49 delivered to the US (December 2026). The same board is sold as the Waveshare ESP32-S3-Knob-Touch-LCD-1.8. |
 | **A cable** | USB-A to USB-C, for the first install. |
-| **A computer** | With Chrome or Edge, for the first install from [ESPHome Web](https://web.esphome.io). |
-| **Home Assistant** | 2024.10 or later, with the ESPHome integration. The ESPHome Builder add-on is recommended, to adopt the knob with its own keys. |
+| **A computer** | With Chrome or Edge, for the first install over USB. |
+| **Home Assistant** | 2024.10 or later, with the ESPHome integration. No add-ons needed. |
 | **Speakers** | Any `media_player` that supports setting the volume. Alexa speaker groups need [Alexa Media Player](https://github.com/alandtse/alexa_media_player). |
 
 See [How it works](docs/HOW_IT_WORKS.md) for the details, and its
@@ -58,40 +58,35 @@ See [How it works](docs/HOW_IT_WORKS.md) for the details, and its
 > this firmware, and it doesn't touch the knob's second (Bluetooth audio)
 > chip.
 
-1. Download `volume-knob.factory.bin` from the
-   [**Latest knob firmware**](https://github.com/rclapp/ha-volume-knob/releases/tag/firmware-latest)
-   release.
-2. Open [ESPHome Web](https://web.esphome.io), plug in the knob, click
-   **Connect** and pick its port. It must say **ESP32-S3**; if it says
-   ESP32, unplug, flip the USB-C plug over and try again.
-3. Click **Install**, choose the file, and wait. When asked, pick your Wi-Fi
-   network and enter its password; it goes straight to the knob.
+1. Plug the knob into a computer with USB-C and open the
+   [**project site**](https://rclapp.github.io/ha-volume-knob/#try-it) in
+   Chrome or Edge.
+2. Click **Install**, pick the knob's port, and wait. If it doesn't find an
+   ESP32-S3, unplug, flip the USB-C plug over and try again.
+3. When asked, pick your Wi-Fi network and enter its password; it goes
+   straight to the knob.
 4. Home Assistant offers to add **Volume Knob** under **Settings → Devices
    & services**. Add it.
 
-### 2. Adopt it (recommended)
+(Prefer a file? `volume-knob.factory.bin` is at
+`https://rclapp.github.io/ha-volume-knob/firmware/volume-knob.factory.bin`,
+for [ESPHome Web](https://web.esphome.io) or esptool.)
 
-> [!NOTE]
-> Building firmware needs a lot of memory. On a Home Assistant with 2 GB
-> of RAM (a Raspberry Pi 4 or Home Assistant Yellow with a 2 GB module,
-> especially with other add-ons running), the build gets killed for lack
-> of memory, and can take other add-ons down with it. There, build on a
-> computer instead: see [Firmware](esphome/README.md#build-it-yourself).
+### 2. Updates
 
-In the **ESPHome Builder** add-on, the knob shows up with **Take control**
-(older versions say **Adopt**). Adopting
-it creates your own config that pulls this project's firmware and adds an
-encryption key and update password unique to your knob. Install once from
-there; after that, only your Home Assistant can talk to it or update it.
-See [Security](docs/SECURITY.md).
+New versions appear in Home Assistant as an update for the knob
+(**Settings → System → Updates**, or on the knob's device page). Click
+**Install**: the knob downloads the firmware from this project over HTTPS,
+checks it, and restarts. No USB, no ESPHome Builder.
 
-If your album art doesn't show, set `ha_url` in your adopted config to your
-Home Assistant's address, for example `http://192.168.1.10:8123`:
+Nothing on your network can upload firmware to the knob; it only installs
+this project's releases. Want Home Assistant's connection to the knob
+encrypted with your own key too? See
+[Extra secure setup](docs/SECURITY.md#extra-secure-setup) (optional).
 
-```yaml
-substitutions:
-  ha_url: http://192.168.1.10:8123
-```
+If your album art doesn't show, your network may not resolve
+`homeassistant.local`; the extra secure setup lets you set `ha_url` to
+your Home Assistant's address.
 
 ### 3. Create a helper
 

@@ -4,37 +4,127 @@ The knob is a small computer on your Wi-Fi that Home Assistant talks to.
 This page says what it exposes, who could reach it, and how to lock it
 down.
 
+There are two setups. **Standard** is what the site's Install button
+flashes, and is right for most people. **Extra secure** adds your own
+encryption key and is optional.
+
 ## Who can reach the knob
 
-| From | Can reach it? |
-| --- | --- |
-| The internet | No. Nothing in the firmware opens a port to the internet or talks to cloud services. |
-| A device on your Wi-Fi | Yes: its ESPHome API (port 6053) and update port (3232). |
-| Someone near your home, not on your Wi-Fi | Only if the knob loses your Wi-Fi for about a minute (a router restart, say). It then opens a **"Volume Knob Setup"** hotspot, with no password, so it can be set up again. |
-
-## What's protected, and how
-
-| Risk | Without adoption | After adopting the knob |
+| From | Standard | Extra secure |
 | --- | --- | --- |
-| Someone flashes their own firmware | Possible from your Wi-Fi, or through the setup hotspot | **Blocked:** updates need your knob's key |
-| Someone controls the knob or reads its sensors | Possible from your Wi-Fi | **Blocked:** the API is encrypted with your knob's key |
-| Someone listens to traffic between Home Assistant and the knob | Possible from your Wi-Fi | **Blocked:** encrypted |
-| Someone joins the setup hotspot | Possible, while it's up | Still possible, but the firmware has no web page or upload, so all they can do is change which Wi-Fi network the knob joins. Your adopted config can add a hotspot password. |
-| Firmware upload through a web page | Removed in firmware 0.8 | Removed |
+| The internet | No. Nothing opens a port to the internet. The knob only fetches update information from GitHub Pages. | No. No GitHub updater either. |
+| A device on your Wi-Fi | Its ESPHome API (port 6053), unencrypted. **No upload port.** | Its API, encrypted with your key, and an encrypted upload port (3232). |
+| Someone near your home, not on your Wi-Fi | Only if the knob loses your Wi-Fi for about a minute: it then opens a **"Volume Knob Setup"** hotspot with no password, so it can be set up again. | Same, but the hotspot has your password. |
 
-**Adopting** means using **Adopt** in Home Assistant's ESPHome Builder
-add-on after the first install. It writes your own config, which pulls
-this project's firmware from GitHub and adds an API encryption key and an
-update password unique to your knob, then installs it. From then on, only
-your Home Assistant can talk to the knob or update it.
+## What's protected
 
-To add a password to the setup hotspot, add this to your adopted config:
+| Risk | Standard | Extra secure |
+| --- | --- | --- |
+| Someone flashes their own firmware over the network | **Blocked.** No web upload and no upload port. | **Blocked** without your key. |
+| Someone serves the knob a fake update | **Blocked.** Updates come only from `https://rclapp.github.io/ha-volume-knob/`, the certificate is checked, and the firmware must match the manifest's checksum. | No GitHub updates at all. |
+| Someone on your Wi-Fi controls the knob or reads its sensors | Possible: they could change what its screen shows, or read battery, signal and uptime. It controls nothing else in your home. | **Blocked:** encrypted with your key. |
+| Someone listens to Home Assistant ↔ knob traffic | Possible: speaker names, song titles, album art paths. | **Blocked.** |
+| Someone joins the setup hotspot | Possible while it's up; all they can do is pick which Wi-Fi the knob joins. | Needs your password. |
+| Someone with the knob in hand flashes it over USB | Possible, as with any ESP32 board. | Same. |
 
-```yaml
-wifi:
-  ap:
-    password: !secret knob_ap_password
-```
+**What you trust in the standard setup:** this GitHub repository. Whoever
+can publish to `main` can ship firmware to standard knobs. Only the owner
+can, and every change is public in the commit history.
+
+## Extra secure setup
+
+Your own encryption key: only your Home Assistant can talk to the knob,
+the traffic is encrypted, and updates come from your own builds. The
+GitHub updater is removed, because it installs the standard firmware,
+which doesn't have your key. You also get to set `ha_url` for album art.
+
+You need either a computer with ESPHome, or the ESPHome Builder add-on on
+a Home Assistant with about 4 GB of RAM or more (on 2 GB boxes the build
+runs out of memory and can take other add-ons down with it).
+
+### On a computer
+
+1. Install ESPHome (`pip install esphome`) and clone this repository.
+2. Copy `esphome/volume-knob-secure.example.yaml` to
+   `esphome/volume-knob.local.yaml` (git-ignored).
+3. Create `esphome/secrets.yaml` (git-ignored):
+
+   ```yaml
+   api_encryption_key: "paste the output of: openssl rand -base64 32"
+   ap_password: "any password, 8+ characters"
+   ```
+
+4. Build and install, over USB the first time, or over Wi-Fi once the
+   knob runs a build with your key:
+
+   ```bash
+   esphome -s ha_url http://<home-assistant-ip>:8123 run esphome/volume-knob.local.yaml
+   ```
+
+5. Home Assistant asks for the key for **Volume Knob**: paste the same key.
+
+Keep `secrets.yaml`: every later build needs the same key.
+
+### In the ESPHome Builder
+
+1. Open the Builder. The knob shows up with **Take control** (older
+   versions: **Adopt**); click it.
+2. Click **Edit** on the knob and replace its config with this, then
+   **Save**:
+
+   ```yaml
+   substitutions:
+     name: volume-knob
+     friendly_name: Volume Knob
+     ha_url: http://homeassistant.local:8123   # or http://<home-assistant-ip>:8123
+
+   packages:
+     rclapp.volume-knob: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
+
+   esphome:
+     name: ${name}
+     name_add_mac_suffix: false
+     friendly_name: ${friendly_name}
+
+   api:
+     encryption:
+       key: !secret volume_knob_api_key
+
+   ota:
+     - platform: esphome
+       encryption: {}
+     - id: !remove github_ota
+
+   update:
+     - id: !remove github_update
+
+   wifi:
+     ssid: !secret wifi_ssid
+     password: !secret wifi_password
+     ap:
+       password: !secret volume_knob_ap_password
+   ```
+
+3. Under **Secrets** (top right), make sure these exist with your values:
+
+   ```yaml
+   wifi_ssid: "your Wi-Fi name"
+   wifi_password: "your Wi-Fi password"
+   volume_knob_api_key: "paste the output of: openssl rand -base64 32"
+   volume_knob_ap_password: "any password, 8+ characters"
+   ```
+
+4. The standard firmware has no upload port, so install the first time
+   with **Install → Plug into this computer** (USB), or **Manual
+   download** and flash the file from the
+   [ESPHome Web](https://web.esphome.io) page. After that,
+   **Install → Wirelessly** works.
+5. Home Assistant asks for the key for **Volume Knob**: paste the same key.
+
+### Going back to standard
+
+Click **Install** on the [project site](https://rclapp.github.io/ha-volume-knob/#try-it)
+over USB. In Home Assistant, reconfigure the knob and leave the key empty.
 
 ## What the knob sends and fetches
 
@@ -45,33 +135,19 @@ wifi:
 - **Album art** is fetched from Home Assistant's media proxy over HTTP on
   your network. The path carries a short-lived access token for that one
   picture, which someone watching your Wi-Fi could see and reuse for that
-  picture. Use an `https://` `ha_url` if that matters to you; note the
-  knob doesn't check the certificate.
-- **Nothing else:** no analytics, no cloud.
+  picture. An `https://` `ha_url` avoids that, but needs a certificate the
+  knob trusts (a public one, such as Let's Encrypt); a self-signed one
+  won't load.
+- **Update checks:** every 6 hours the standard firmware fetches
+  `firmware/volume-knob.manifest.json` from GitHub Pages over HTTPS. GitHub
+  sees the knob's public IP address, as for any web request.
+- **Nothing else:** no analytics, no accounts, no cloud service.
 
 ## Building from source
 
-The shared config (`esphome/volume-knob.yaml`) contains no secrets. For
-your own builds outside the ESPHome Builder, put your keys in
-`esphome/secrets.yaml` and a small `esphome/<name>.local.yaml` that
-includes the shared config; both names are git-ignored:
-
-```yaml
-# esphome/my-knob.local.yaml
-packages:
-  knob: !include volume-knob.yaml
-api:
-  encryption:
-    key: !secret api_encryption_key
-ota:
-  - platform: esphome
-    encryption: {}   # updates use the API key
-wifi:
-  ap:
-    password: !secret ap_password
-```
-
-Generate a key with `openssl rand -base64 32`.
+The shared config (`esphome/volume-knob.yaml`) contains no secrets. Keys
+live only in the git-ignored `esphome/secrets.yaml` and
+`esphome/*.local.yaml`; see [Extra secure setup](#extra-secure-setup).
 
 ## Reporting a problem
 

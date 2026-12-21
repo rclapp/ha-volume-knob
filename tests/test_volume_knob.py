@@ -445,3 +445,50 @@ async def test_ha_url_leaves_full_urls_and_empty_art(hass, calls):
     await hass.async_block_till_done()
     await knob(hass, "refresh")
     assert calls["status"][-1].data["art_path"] == ""
+
+async def test_turn_sets_exact_level_from_knob_turn(hass, calls):
+    """Knob 0.11 sends the turn's start volume and detents. A single speaker
+    gets that exact level even when its reported volume is stale."""
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    # The speaker still reports 0.31, but the turn started at 40% and is
+    # 3 detents of 2% in: set 46%.
+    await knob(hass, "rotate", steps=1, turn_base=40, turn_total=3)
+    assert volume_calls(calls) == [(("media_player.kitchen",), 0.46)]
+
+
+async def test_exact_level_is_sent_even_if_reported_volume_matches(hass, calls):
+    """A stale report can equal the target; set it anyway."""
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=-1, turn_base=33, turn_total=-1)
+    assert volume_calls(calls) == [(("media_player.kitchen",), 0.31)]
+
+
+async def test_exact_level_clamps(hass, calls):
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=5, turn_base=95, turn_total=5)
+    assert volume_calls(calls) == [(("media_player.kitchen",), 1.0)]
+
+
+async def test_group_ignores_turn_base_and_steps_each_speaker(hass, calls):
+    """A group keeps its balance: each speaker steps from its own volume."""
+    await knob(hass, "rotate", steps=3, turn_base=10, turn_total=3)
+    assert volume_calls(calls) == [
+        (("media_player.porch",), 0.56),
+        (("media_player.wiim",), 0.36),
+    ]
+
+
+async def test_override_speaker_uses_exact_level(hass, calls):
+    """An overridden single speaker (Alexa entity -> WiiM) gets the level."""
+    hass.states.async_set(
+        "media_player.office",
+        "idle",
+        {"volume_level": 0.5, "speaker_group_members": ["media_player.alexa_wiim"]},
+    )
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=2, turn_base=30, turn_total=2)
+    assert volume_calls(calls) == [(("media_player.wiim",), 0.34)]

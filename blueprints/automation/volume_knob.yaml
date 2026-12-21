@@ -232,8 +232,20 @@ actions:
         sequence:
           - variables:
               steps: "{{ trigger.event.data.steps | default(0) | int(0) }}"
+              # Knob 0.11+: the volume the whole turn started from and its
+              # detents. For one speaker, set that exact level, so a speaker
+              # that reports late or reports a stale volume (Echo) can't
+              # make turns start from the wrong place.
+              turn_base: "{{ trigger.event.data.turn_base | default(-1) | int(-1) }}"
+              turn_total: "{{ trigger.event.data.turn_total | default(0) | int(0) }}"
               plan: >-
                 {% set ns = namespace(items=[]) %}
+                {% if volume_players | count == 1 and turn_base >= 0
+                      and states(volume_players[0]) not in ['unavailable', 'unknown'] %}
+                  {% set n = ([([turn_base / 100 + turn_total * step / 100, 0] | max), 1]
+                              | min) | round(2) %}
+                  {% set ns.items = [{'entity': volume_players[0], 'level': n}] %}
+                {% else %}
                 {% for e in volume_players %}
                   {% set v = state_attr(e, 'volume_level') %}
                   {% if states(e) not in ['unavailable', 'unknown']
@@ -245,6 +257,7 @@ actions:
                     {% endif %}
                   {% endif %}
                 {% endfor %}
+                {% endif %}
                 {{ ns.items }}
           # Speakers that reach the same level share one call, so a group
           # changes together rather than one speaker at a time.

@@ -86,7 +86,7 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `long_press` | | Hold, before 0.12 | Next speaker or group |
 | `next_target` / `previous_target` | | Swipe left / right | Next / previous speaker or group |
 | `favorites` | | Swipe up, from 0.12 | Sends the Favorites names with `show_favorites` |
-| `play_favorite` | `index`, from 0 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
+| `play_favorite` | `index`, from 0, and `name` from 0.13 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
 | `select_target` | `index`, from 0 | Tap a speaker in the list, before 0.12 | That speaker or group |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
@@ -112,7 +112,9 @@ music" or "Nothing playing".
 selected speaker first, waits up to 5 s for it to arrive, then plays; a
 script runs with `speaker` and `speakers`; other media plays on the
 speaker. The list is your own favorites, then up to 20 in all with your
-Spotify playlists, names shortened to fit.
+Spotify playlists, names shortened to fit. Spotify can reorder its list, so
+from 0.13 the knob also sends the name it showed and that name decides; if
+it's gone, the knob says "Favorite not found".
 
 ## Volume
 

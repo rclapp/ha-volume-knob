@@ -613,7 +613,7 @@ actions:
               - &favorites_steps
                 sequence:
                   - variables:
-                      # Your list, then Spotify's playlists, at most 20.
+                      # Your list, then Spotify's playlists.
                       favs: >-
                         {% set ns = namespace(out=own, seen=own | map(attribute='play') | list) %}
                         {% set b = browse.get(playback) if browse is defined
@@ -626,7 +626,16 @@ actions:
                             {% set ns.seen = ns.seen + [uri] %}
                           {% endif %}
                         {% endfor %}
-                        {{ ns.out[:20] }}
+                        {{ ns.out }}
+                      # The names as the knob shows them, in the same order.
+                      fav_names: >-
+                        {% set ns = namespace(out=[]) %}
+                        {% for f in favs %}
+                          {% set n = f.name | string | replace('|', '/') | replace('\n', ' ') | trim %}
+                          {% set n = n[:23] ~ '...' if n | length > 26 else n %}
+                          {% set ns.out = ns.out + [n] %}
+                        {% endfor %}
+                        {{ ns.out }}
                   - choose:
                       - alias: "Send the names to the knob"
                         conditions: "{{ knob_action == 'favorites' }}"
@@ -638,21 +647,22 @@ actions:
                               - action: "esphome.{{ node }}_show_favorites"
                                 continue_on_error: true
                                 data:
-                                  names: >-
-                                    {% set ns = namespace(out=[]) %}
-                                    {% for f in favs %}
-                                      {% set n = f.name | replace('|', '/') | replace('\n', ' ') | trim %}
-                                      {% set n = n[:23] ~ '...' if n | length > 26 else n %}
-                                      {% set ns.out = ns.out + [n] %}
-                                    {% endfor %}
-                                    {{ ns.out | join('|') }}
+                                  names: "{{ fav_names[:20] | join('|') }}"
                       - alias: "Play one on the selected speaker"
                         conditions: "{{ knob_action == 'play_favorite' }}"
                         sequence:
                           - variables:
+                              # Spotify may have reordered its playlists since
+                              # the knob got the names, so go by the name (knob
+                              # 0.13+). The row only decides between two equal
+                              # names, or when the knob sends no name.
                               index: >-
                                 {% set i = trigger.event.data.index | default('') | string %}
-                                {{ i | int if i | regex_match('^[0-9]+$') else -1 }}
+                                {% set i = i | int if i | regex_match('^[0-9]+$') else -1 %}
+                                {% set n = trigger.event.data.name | default('') | string | trim %}
+                                {% if not n or (0 <= i < fav_names | count and fav_names[i] == n) %}{{ i }}
+                                {% elif n in fav_names %}{{ fav_names.index(n) }}
+                                {% else %}-1{% endif %}
                               pick: >-
                                 {{ favs[index] if 0 <= index < favs | count else {} }}
                               play: "{{ pick.get('play', '') | string }}"

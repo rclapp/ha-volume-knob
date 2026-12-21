@@ -809,11 +809,11 @@ async def test_favorites_when_spotify_lists_nothing(hass, calls):
     assert await favorite_names(hass, calls) == ["Jazz|Radio|Stream"]
 
 
-async def play_favorite(hass, calls, target, index):
+async def play_favorite(hass, calls, target, index, **data):
     hass.states.async_set(HELPER, target)
     await hass.async_block_till_done()
     calls["message"].clear()
-    await knob(hass, "play_favorite", index=index)
+    await knob(hass, "play_favorite", index=index, **data)
     return [c.data["message"] for c in calls["message"]]
 
 
@@ -857,6 +857,32 @@ async def test_play_other_media_on_the_speaker(hass, calls):
     play = calls["play_media"][-1].data
     assert play["entity_id"] == ["media_player.kitchen"]
     assert play["media_content_id"] == "http://radio.example/stream.mp3"
+
+
+@pytest.mark.parametrize(("index", "name", "message", "media"), [
+    # Spotify reordered its list: the name wins over the row.
+    (4, "Pipe / name", "Playing Pipe | name", "spotify:album:pipe"),
+    (0, "Pipe / name", "Playing Pipe | name", "spotify:album:pipe"),
+    # The row and the name agree.
+    (0, "Jazz", "Playing Jazz", "spotify:playlist:AbC123"),
+    # Knobs before 0.13 send only the row.
+    (0, "", "Playing Jazz", "spotify:playlist:AbC123"),
+    # No longer in the list: play nothing rather than something else.
+    (0, "Deleted", "Favorite not found", None),
+])
+async def test_play_favorite_by_name(hass, calls, index, name, message, media):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "Office"})
+    spotify(hass, source="Office")
+    assert await play_favorite(hass, calls, "media_player.office", index, name=name) == [message]
+    assert [c.data["media_content_id"] for c in calls["play_media"]] == ([media] if media else [])
+
+
+async def test_play_shortened_name(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "Office"})
+    spotify(hass, source="Office")
+    shown = await play_favorite(hass, calls, "media_player.office", 0, name="A very long playlist na...")
+    assert shown[0].startswith("Playing A very long playlist na")
+    assert len(calls["play_media"]) == 1
 
 
 async def test_play_favorite_out_of_range(hass, calls):

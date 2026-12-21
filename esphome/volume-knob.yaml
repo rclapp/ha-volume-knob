@@ -181,9 +181,10 @@ api:
                   condition:
                     lambda: "return art_path.empty();"
                   then:
-                    - lvgl.widget.hide: art_img
+                    - lvgl.widget.hide: [art_img, art_failed]
                     - lvgl.widget.show: art_placeholder
                   else:
+                    - lvgl.widget.hide: art_failed
                     - online_image.set_url:
                         id: album_art
                         url: !lambda 'return knob_art_url(art_path, "${ha_url}");'
@@ -1047,10 +1048,12 @@ image:
           id: art_img
           src: album_art
       - lvgl.widget.show: art_img
-      - lvgl.widget.hide: art_placeholder
+      - lvgl.widget.hide: [art_placeholder, art_failed]
+    # The download failed (usually a slow network): the music note stays,
+    # with a quiet line under it so a missing cover doesn't look like a bug.
     on_error:
       - lvgl.widget.hide: art_img
-      - lvgl.widget.show: art_placeholder
+      - lvgl.widget.show: [art_placeholder, art_failed]
 
 # Touch: CST816 on I2C. Gestures are worked out here rather than with
 # LVGL buttons, so one touch only ever sends one event.
@@ -1546,7 +1549,8 @@ lvgl:
               - obj: {id: dot_5, styles: dot_style, hidden: true, clickable: false}
               - obj: {id: dot_6, styles: dot_style, hidden: true, clickable: false}
               - obj: {id: dot_7, styles: dot_style, hidden: true, clickable: false}
-        # Album art, with a music note while there is none.
+        # Album art, with a music note while there is none, and a quiet
+        # "Artwork didn't load" line when the download fails.
         - obj:
             id: art_placeholder
             align: CENTER
@@ -1564,6 +1568,14 @@ lvgl:
                   text_color: 0x4A4A4A
                   text_font: montserrat_48
                   text: ""
+              - label:
+                  id: art_failed
+                  align: BOTTOM_MID
+                  y: -18
+                  text_color: 0x6A6A6A
+                  text_font: inter_14
+                  text: "Artwork didn't load"
+                  hidden: true
         - image:
             id: art_img
             align: CENTER

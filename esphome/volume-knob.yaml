@@ -14,10 +14,10 @@
 #   swipe left / right     next_target / previous_target
 #   tap the left edge      previous_track
 #   tap the right edge     next_track
-#   swipe up               the speaker list
+#   swipe up               Favorites (asks the blueprint with favorites)
 #   swipe down from top    settings
-# Speaker list: turn to choose, tap to pick (select_target), swipe down to
-# go back. Settings: tap a switch row to flip it, tap Brightness and turn
+# Favorites: turn or drag to choose, tap to play it on the selected speaker
+# (play_favorite with its index), swipe left or right to go back. Settings: tap a switch row to flip it, tap Brightness and turn
 # to change it, tap Accent color or About to open them; swipe up to go
 # back. Menus close by themselves after 15 s.
 #
@@ -205,6 +205,16 @@ api:
                         url: !lambda 'return knob_art_url(art_path, "${ha_url}");'
     # A short message from the blueprint, such as the result of a hold
     # ("Moved to Kitchen"), as esphome.volume_knob_show_message.
+    # The Favorites list, as "a|b|c", from the blueprint
+    # (esphome.volume_knob_show_favorites).
+    - action: show_favorites
+      variables:
+        names: string
+      then:
+        - lambda: |-
+            id(fav_names_g) = names;
+            id(fav_loaded) = true;
+            if (id(ui_mode) == 1) id(fill_favorites)->execute();
     - action: show_message
       variables:
         message: string
@@ -484,6 +494,17 @@ globals:
   - id: wifi_setup_waiting
     type: bool
     initial_value: "false"
+  # Favorites: the names, whether the blueprint has answered since the
+  # page opened, and when it opened.
+  - id: fav_names_g
+    type: std::string
+    initial_value: '""'
+  - id: fav_loaded
+    type: bool
+    initial_value: "false"
+  - id: fav_open_ms
+    type: uint32_t
+    initial_value: "0"
   - id: art_path_g
     type: std::string
     initial_value: '""'
@@ -508,7 +529,7 @@ script:
             - script.execute:
                 id: show_toast
                 text: "Not connected"
-  - id: send_select
+  - id: send_play_favorite
     parameters:
       index: int
     then:
@@ -518,8 +539,26 @@ script:
             - homeassistant.event:
                 event: esphome.volume_knob
                 data:
-                  action: select_target
+                  action: play_favorite
                   index: !lambda "return index;"
+          else:
+            - script.execute:
+                id: show_toast
+                text: "Not connected"
+  # A tap on Favorites: LVGL moves the roller to the row tapped, so read it
+  # a moment after the finger lifts.
+  - id: pick_favorite
+    mode: restart
+    then:
+      - delay: 150ms
+      - lambda: |-
+          if (id(ui_mode) != 1) return;
+          if (id(fav_loaded) && !id(fav_names_g).empty()) {
+            int i = lv_roller_get_selected(id(target_roller)->obj);
+            id(vibe_feel)->execute(knob::VIBE_PLAY);
+            id(send_play_favorite)->execute(i);
+          }
+          id(close_menu)->execute();
   # A short message at the bottom of the main screen.
   # A message that stays up until hidden (Wi-Fi setup).
   - id: show_notice
@@ -712,19 +751,37 @@ script:
           id(ui_mode) = 0;
       - lvgl.page.show: main_page
       - light.turn_off: backlight
-  - id: open_list
+  # Favorites: show the last list at once (or "Loading..."), and ask the
+  # blueprint for a fresh one.
+  - id: open_favorites
+    then:
+      - lambda: |-
+          id(ui_mode) = 1;
+          id(fav_loaded) = false;
+          id(fav_open_ms) = millis();
+          std::string where = "Plays on " + id(target_name_g);
+          lv_label_set_text(id(fav_where), where.c_str());
+          lv_roller_set_selected(id(target_roller)->obj, 0, LV_ANIM_OFF);
+      - script.execute: fill_favorites
+      - lvgl.page.show: list_page
+      - script.execute:
+          id: send_action
+          name: favorites
+  - id: fill_favorites
     then:
       - lambda: |-
           // Names arrive as "a|b|c"; the roller wants "a\nb\nc".
-          std::string opts = id(target_names_g);
-          if (opts.empty()) opts = "No speakers yet";
+          std::string opts = id(fav_names_g);
+          bool waited = millis() - id(fav_open_ms) > 5000;
+          if (opts.empty())
+            opts = id(fav_loaded) ? "No favorites yet"
+                 : waited ? "Couldn't load favorites" : "Loading...";
           for (auto &c : opts) if (c == '|') c = '\n';
-          lv_roller_set_options(id(target_roller)->obj, opts.c_str(),
-                                LV_ROLLER_MODE_NORMAL);
-          lv_roller_set_selected(id(target_roller)->obj, id(target_index_g),
-                                 LV_ANIM_OFF);
-          id(ui_mode) = 1;
-      - lvgl.page.show: list_page
+          lv_obj_t *r = id(target_roller)->obj;
+          int keep = lv_roller_get_selected(r);
+          lv_roller_set_options(r, opts.c_str(), LV_ROLLER_MODE_NORMAL);
+          int n = lv_roller_get_option_count(r);
+          lv_roller_set_selected(r, keep < n ? keep : 0, LV_ANIM_OFF);
   - id: open_settings
     then:
       - lambda: |-
@@ -1236,13 +1293,9 @@ touchscreen:
           bool tap = g == knob::TAP;
           if (id(touch_on_clock) && tap) return;
 
-          if (id(ui_mode) == 1) {  // speaker list
-            if (down) { id(close_menu)->execute(); return; }
-            if (tap) {
-              int i = lv_roller_get_selected(id(target_roller)->obj);
-              if (id(target_count_g) > 0) id(send_select)->execute(i);
-              id(close_menu)->execute();
-            }
+          if (id(ui_mode) == 1) {  // favorites: a drag up or down scrolls (LVGL)
+            if (across) { id(close_menu)->execute(); return; }
+            if (tap) id(pick_favorite)->execute();
             return;
           }
           if (id(ui_mode) == 2) {  // settings
@@ -1305,7 +1358,7 @@ touchscreen:
             return;
           }
           if (down && id(touch_y0) < 80) { id(open_settings)->execute(); return; }
-          if (up) { id(open_list)->execute(); return; }
+          if (up) { id(open_favorites)->execute(); return; }
           if (!tap) {
             id(show_toast)->execute("Not a tap or swipe");
             return;
@@ -1466,6 +1519,9 @@ interval:
             id(refresh_settings)->execute();
           } else if (id(ui_mode) == 3) {
             id(update_clock)->execute();
+          } else if (id(ui_mode) == 1 && !id(fav_loaded) && id(fav_names_g).empty() &&
+                     millis() - id(fav_open_ms) > 5000) {
+            id(fill_favorites)->execute();
           }
 
 sensor:
@@ -1870,22 +1926,33 @@ lvgl:
       widgets:
         - label:
             align: TOP_MID
-            y: 52
+            y: 44
             styles: eyebrow
-            text: "SPEAKERS"
+            text: "FAVORITES"
+        - label:
+            id: fav_where
+            align: TOP_MID
+            y: 64
+            width: 220
+            long_mode: dot
+            text_align: CENTER
+            text_color: 0x8A8A8A
+            text_font: inter_14
+            text: "Plays on"
         - roller:
             id: target_roller
             align: CENTER
             y: -4
             width: 260
             visible_row_count: 3
-            options: ["No speakers yet"]
+            options: ["Loading..."]
             text_font: inter_18
             text_color: 0x8A8A8A
             text_line_space: 24
             bg_color: 0x000000
             border_width: 0
-            clickable: false
+            # Clickable, so a finger drag scrolls it and a tap picks a row.
+            clickable: true
             selected:
               bg_color: 0x1F1F1F
               text_color: 0xFFFFFF
@@ -1894,7 +1961,7 @@ lvgl:
             y: 290
             text_color: 0x8A8A8A
             text_font: inter_14
-            text: "Turn to choose · tap to pick"
+            text: "Turn or drag · tap to play"
 
     - id: settings_page
       bg_color: 0x000000

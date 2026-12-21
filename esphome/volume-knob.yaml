@@ -241,7 +241,7 @@ dashboard_import:
 wifi:
   # Power saving starts off: the metal case weakens the signal (about
   # -80 dBm), and a radio that never sleeps keeps a weak link steadier.
-  # The "Wi-Fi saver" setting on the knob turns light power saving on.
+  # The "Power saver" setting on the knob turns light power saving on.
   power_save_mode: none
   # No setup hotspot: ESPHome's hotspot page includes a firmware upload,
   # which anyone nearby could use while the hotspot is up. Wi-Fi is set
@@ -1006,7 +1006,7 @@ script:
             lv_obj_set_style_border_color(
                 rows[i], i == id(settings_row) ? knob_accent(id(accent_hue))
                                                : lv_color_hex(0x161616), 0);
-  # Flip the Wi-Fi saver row (3).
+  # Flip the Power saver row (3).
   - id: toggle_setting
     mode: queued
     parameters:
@@ -1972,7 +1972,7 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Wi-Fi saver"
+                  text: "Power saver"
               - switch:
                   id: saver_switch
                   align: RIGHT_MID

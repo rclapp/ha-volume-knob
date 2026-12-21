@@ -28,9 +28,9 @@ flowchart LR
 - **Hold** to move to the next speaker or group (with a click), **swipe**
   left or right to step through them, or **swipe up** for the full list.
 - **Swipe down** for settings: brightness, vibration (on or off for the
-  dial, play / pause, skips, swipes and hold), display (clock
-  face, when the screen turns off, dim at night), Wi-Fi saver, accent color
-  (a touch color ring), and About.
+  dial, play / pause, skips, swipes and hold), display (clock face, when
+  the screen turns off, dim at night), power saver (lets the Wi-Fi radio
+  sleep between messages), accent color (a touch color ring), and About.
 - **Battery** shows at the top of the screen, and in Home Assistant.
 - **The screen** shows the selected speaker, its volume while you turn, and
   the song, artist and album art from whatever is playing: Spotify, Amazon

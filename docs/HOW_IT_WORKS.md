@@ -174,7 +174,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a speaker icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a play symbol (a tap plays). Pausing pulses a pause symbol twice before the play symbol settles; playing pulses the play symbol once as the overlay clears. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
 | Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
-| Settings | Brightness, Vibration, Display, Wi-Fi saver, Accent color, About. | Tap Wi-Fi saver to flip it; tap Brightness and turn; tap Vibration, Display, Accent color or About to open them; swipe up to go back. |
+| Settings | Brightness, Vibration, Display, Power saver, Accent color, About. | Tap Power saver to flip it; tap Brightness and turn; tap Vibration, Display, Accent color or About to open them; swipe up to go back. |
 | Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |
 | Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
 | About | Network, signal, IP address, battery, firmware, uptime, credits. | Tap or swipe up to go back. |
@@ -198,7 +198,7 @@ Swipe (a tick; off to start with) and Hold (a sharp click). Turning one on
 plays how it feels.
 
 **Settings are kept across restarts:** brightness, vibration, clock
-face, screen-off time, dim at night, Wi-Fi saver and accent color.
+face, screen-off time, dim at night, power saver and accent color.
 
 ## The firmware, inside
 
@@ -249,7 +249,7 @@ how each stage was tested.
 Known limits, roughly in order of how much you'd notice them:
 
 - **Wi-Fi is weak in the metal case:** about −80 dBm a room away from the
-  router. It works, but keep the knob within reasonable range. Wi-Fi saver
+  router. It works, but keep the knob within reasonable range. Power saver
   saves battery but can make a weak link less reliable.
 - **Battery life isn't measured yet,** and there's no deep sleep: the screen
   turns off after 2 minutes but Wi-Fi stays on. Expect to charge it often,

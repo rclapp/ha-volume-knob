@@ -492,3 +492,22 @@ async def test_override_speaker_uses_exact_level(hass, calls):
     await hass.async_block_till_done()
     await knob(hass, "rotate", steps=2, turn_base=30, turn_total=2)
     assert volume_calls(calls) == [(("media_player.wiim",), 0.34)]
+
+
+async def test_art_prefers_local_copy_of_remote_picture(hass, calls):
+    """A player with a remote picture also has entity_picture_local, the
+    picture through Home Assistant; send that, the knob can load it."""
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {
+            "media_title": "Song",
+            "media_artist": "Artist",
+            "entity_picture": "https://i.scdn.co/image/abc",
+            "entity_picture_local": "/api/media_player_proxy/media_player.spotify?token=y",
+        },
+    )
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["art_path"] == (
+        "/api/media_player_proxy/media_player.spotify?token=y"
+    )

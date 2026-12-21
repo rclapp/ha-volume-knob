@@ -8,6 +8,10 @@
 <meta property="og:title" content="A $49 volume knob for Home Assistant">
 <meta property="og:description" content="A round-screen ESP32-S3 knob as a volume remote for WiiM, Echo and Alexa groups: album art, clocks, a color ring, and open source.">
 <meta property="og:type" content="article">
+<meta property="og:image" content="https://rclapp.github.io/ha-volume-knob/img/knob-og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -32,7 +36,7 @@
   h1 { font-size: clamp(2rem, 4.6vw, 3.2rem); line-height: 1.1; letter-spacing: -.02em; margin: .6rem 0 1rem; }
   .dek { color: var(--muted); font-size: 1.15rem; max-width: 34rem; margin: 0; }
   .byline { color: var(--muted); font-size: .9rem; margin-top: 1.4rem; }
-  .knob { width: 260px; height: 260px; filter: drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
+  .knob { width: 300px; height: 300px; border-radius: 50%; filter: drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
   main { max-width: var(--measure); margin: 0 auto; padding: 0 1.5rem 5rem; }
   h2 { font-size: 1.45rem; letter-spacing: -.01em; margin: 3rem 0 .6rem; }
   h3 { font-size: 1.1rem; margin: 2rem 0 .4rem; }
@@ -64,7 +68,7 @@
   footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; text-align: center; padding: 2rem 1.5rem 3rem; }
   @media (max-width: 760px) {
     header.hero { grid-template-columns: 1fr; padding-top: 3rem; gap: 2rem; }
-    .knob { width: 210px; height: 210px; margin: 0 auto; }
+    .knob { width: 240px; height: 240px; margin: 0 auto; display: block; }
     .flow { grid-template-columns: 1fr; }
     .flow .arrow { transform: rotate(90deg); }
   }
@@ -81,28 +85,8 @@
     It shows album art, has a couple of clocks, and it's all open source.</p>
     <div class="byline">Ryan Clapp · built with Claude Code</div>
   </div>
-  <!-- An illustration of the knob's main screen. -->
-  <svg class="knob" viewBox="0 0 360 360" role="img" aria-label="The knob's main screen: a volume arc, the speaker name, album art and the song title">
-    <defs>
-      <linearGradient id="art" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#3a2a5e"/><stop offset=".55" stop-color="#b44a5a"/><stop offset="1" stop-color="#ffb547"/>
-      </linearGradient>
-      <radialGradient id="bezel" cx=".5" cy=".4" r=".7">
-        <stop offset="0" stop-color="#4a4a4a"/><stop offset="1" stop-color="#1c1c1c"/>
-      </radialGradient>
-    </defs>
-    <circle cx="180" cy="180" r="179" fill="url(#bezel)"/>
-    <circle cx="180" cy="180" r="166" fill="#000"/>
-    <path d="M 64.7 295.3 A 163 163 0 1 1 295.3 295.3" fill="none" stroke="#1c1c1c" stroke-width="6" stroke-linecap="round"/>
-    <path d="M 64.7 295.3 A 163 163 0 0 1 180 17" fill="none" stroke="#ffb547" stroke-width="6" stroke-linecap="round"/>
-    <circle cx="180" cy="17" r="9" fill="#fff"/>
-    <text x="180" y="62" fill="#a3a3a3" font-family="Inter, sans-serif" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle">LIVING ROOM</text>
-    <g fill="#4a4a4a"><circle cx="168" cy="76" r="2.5"/><circle cx="180" cy="76" r="2.5" fill="#fff"/><circle cx="192" cy="76" r="2.5"/></g>
-    <rect x="114" y="92" width="132" height="132" rx="12" fill="url(#art)"/>
-    <text x="180" y="252" fill="#fff" font-family="Inter, sans-serif" font-size="15" font-weight="700" text-anchor="middle">Midnight City</text>
-    <text x="180" y="272" fill="#9a9a9a" font-family="Inter, sans-serif" font-size="12" text-anchor="middle">M83</text>
-    <text x="180" y="304" fill="#ffb547" font-family="Inter, sans-serif" font-size="22" font-weight="700" text-anchor="middle">50<tspan fill="#9a9a9a" font-size="12">%</tspan></text>
-  </svg>
+  <img class="knob" src="img/knob.jpg" width="900" height="900"
+       alt="The knob on my desk: a red metal ring around a round screen showing Living Room, a volume arc, the album cover, Holly Jolly Christmas by Michael Bublé, and skip buttons on each side">
 </header>
 
 <main>

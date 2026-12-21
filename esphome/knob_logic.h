@@ -46,6 +46,17 @@ inline int settings_row_at(int y) {
   return r < SETTINGS_ROWS ? r : -1;
 }
 
+// Settings → Vibration: one switch per action, kept as bits. Row i of the
+// page is bit i. Swipe starts off (a speaker change already shows on screen).
+constexpr int VIBE_DIAL = 1, VIBE_PLAY = 2, VIBE_SKIP = 4, VIBE_SWIPE = 8,
+              VIBE_HOLD = 16;
+constexpr int VIBE_ROWS = 5;  // Dial, Play/pause, Skip track, Swipe, Hold
+constexpr int VIBE_DEFAULT = VIBE_DIAL | VIBE_PLAY | VIBE_SKIP | VIBE_HOLD;
+inline bool vibe_on(int mask, int action) { return (mask & action) != 0; }
+inline int vibe_toggle(int mask, int row) {
+  return row >= 0 && row < VIBE_ROWS ? mask ^ (1 << row) : mask;
+}
+
 // ---- Playing animation ---------------------------------------------------
 
 // The standing wave under the album art while music plays: WAVE_BARS bars,

@@ -61,6 +61,21 @@ static void test_settings_rows() {
   CHECK_EQ(settings_row_at(287), 5);
   CHECK_EQ(settings_row_at(307), 5);
   CHECK_EQ(settings_row_at(308), -1);  // below the last row
+
+  // Vibration: rows match the action bits, swipe starts off, a toggle
+  // flips only its own row, and a row outside the page changes nothing.
+  CHECK_EQ(1 << 0, VIBE_DIAL);
+  CHECK_EQ(1 << 1, VIBE_PLAY);
+  CHECK_EQ(1 << 2, VIBE_SKIP);
+  CHECK_EQ(1 << 3, VIBE_SWIPE);
+  CHECK_EQ(1 << 4, VIBE_HOLD);
+  CHECK_EQ(vibe_on(VIBE_DEFAULT, VIBE_SWIPE), false);
+  CHECK_EQ(vibe_on(VIBE_DEFAULT, VIBE_DIAL) && vibe_on(VIBE_DEFAULT, VIBE_HOLD), true);
+  CHECK_EQ(vibe_toggle(VIBE_DEFAULT, 3), VIBE_DEFAULT | VIBE_SWIPE);
+  CHECK_EQ(vibe_toggle(VIBE_DEFAULT, 0), VIBE_DEFAULT & ~VIBE_DIAL);
+  CHECK_EQ(vibe_toggle(vibe_toggle(VIBE_DEFAULT, 2), 2), VIBE_DEFAULT);
+  CHECK_EQ(vibe_toggle(VIBE_DEFAULT, 5), VIBE_DEFAULT);
+  CHECK_EQ(vibe_toggle(VIBE_DEFAULT, -1), VIBE_DEFAULT);
   // Every row's own middle maps to that row.
   for (int r = 0; r < SETTINGS_ROWS; r++) CHECK_EQ(settings_row_at(58 + 42 * r + 19), r);
 }

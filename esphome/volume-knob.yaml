@@ -378,7 +378,8 @@ globals:
   - id: touch_y
     type: int
     initial_value: "0"
-  # 0 main screen, 1 speaker list, 2 settings, 3 clock, 4 about, 5 colour.
+  # 0 main screen, 1 speaker list, 2 settings, 3 clock, 4 about, 5 colour,
+  # 6 display, 7 vibration.
   - id: ui_mode
     type: int
     initial_value: "0"
@@ -403,11 +404,15 @@ globals:
   - id: screen_off
     type: bool
     initial_value: "false"
-  # A light click from the motor on each dial click. Kept across restarts.
-  - id: detent_click
-    type: bool
+  # Settings → Vibration: which actions click the motor (knob::VIBE_*
+  # bits), and the chosen row. Kept across restarts.
+  - id: vibe_mask
+    type: int
     restore_value: true
-    initial_value: "true"
+    initial_value: "knob::VIBE_DEFAULT"
+  - id: vibe_row
+    type: int
+    initial_value: "0"
   # The idle clock: analog or digital. Kept across restarts.
   - id: clock_analog
     type: bool
@@ -530,7 +535,8 @@ script:
   # DRV2605: set up the motor mode, then play one library effect.
   # LRA open loop gives a clear buzz on this knob's motor (used for a
   # completed hold); ERM gives a lighter click (used for dial clicks).
-  # Effects: 1 strong click, 10 double click, 14 strong buzz.
+  # Effects: 1 strong click, 2 the same at 60%, 10 double click, 11 the
+  # same at 60%, 14 strong buzz.
   - id: haptic_play
     mode: restart
     parameters:
@@ -719,6 +725,38 @@ script:
           id(display_row) = 0;
       - script.execute: refresh_settings
       - lvgl.page.show: display_page
+  # Settings → Vibration.
+  - id: open_vibe
+    then:
+      - lambda: |-
+          id(ui_mode) = 7;
+          id(vibe_row) = 0;
+      - script.execute: refresh_settings
+      - lvgl.page.show: vibe_page
+  # Flip one Vibration row; turning one on plays how it feels.
+  - id: vibe_change
+    mode: queued
+    parameters:
+      row: int
+    then:
+      - lambda: |-
+          id(vibe_mask) = knob::vibe_toggle(id(vibe_mask), row);
+          if (knob::vibe_on(id(vibe_mask), 1 << row))
+            id(vibe_feel)->execute(1 << row);
+  # The motor's click for one action (knob::VIBE_*), if it is switched on.
+  - id: vibe_feel
+    mode: restart
+    parameters:
+      action: int
+    then:
+      - lambda: |-
+          if (!knob::vibe_on(id(vibe_mask), action)) return;
+          switch (action) {
+            case knob::VIBE_DIAL: id(haptic_play)->execute(false, 1); break;   // light tick
+            case knob::VIBE_SKIP: id(haptic_play)->execute(true, 11); break;   // double, 60%
+            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 1); break;    // strong click
+            default: id(haptic_play)->execute(true, 2); break;                 // click, 60%
+          }
   # Change one Display row: the clock face flips, the screen-off time steps
   # through its choices, dim at night flips.
   - id: display_change
@@ -788,9 +826,10 @@ script:
           lv_obj_set_style_arc_color(id(vol_arc), c, LV_PART_INDICATOR);
           lv_obj_set_style_text_color(id(volume_label), c, 0);
           lv_obj_set_style_bg_color(id(brightness_bar), c, LV_PART_INDICATOR);
-          lv_obj_set_style_bg_color(id(click_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(saver_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(dim_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
+          for (lv_obj_t *sw : {id(vib_sw0), id(vib_sw1), id(vib_sw2), id(vib_sw3), id(vib_sw4)})
+            lv_obj_set_style_bg_color(sw, c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(accent_swatch), c, 0);
           lv_obj_set_style_text_color(id(claude_credit), c, 0);
           lv_obj_set_style_bg_color(id(colour_swatch), c, 0);
@@ -918,8 +957,15 @@ script:
           snprintf(buf, sizeof(buf), "%d%%", bp);
           lv_label_set_text(id(brightness_val), buf);
           lv_bar_set_value(id(brightness_bar), bp, LV_ANIM_OFF);
-          if (id(detent_click)) lv_obj_add_state(id(click_switch), LV_STATE_CHECKED);
-          else lv_obj_remove_state(id(click_switch), LV_STATE_CHECKED);
+          lv_obj_t *vrows[] = {id(vib_row0), id(vib_row1), id(vib_row2), id(vib_row3), id(vib_row4)};
+          lv_obj_t *vsw[] = {id(vib_sw0), id(vib_sw1), id(vib_sw2), id(vib_sw3), id(vib_sw4)};
+          for (int i = 0; i < knob::VIBE_ROWS; i++) {
+            if (knob::vibe_on(id(vibe_mask), 1 << i)) lv_obj_add_state(vsw[i], LV_STATE_CHECKED);
+            else lv_obj_remove_state(vsw[i], LV_STATE_CHECKED);
+            lv_obj_set_style_border_color(
+                vrows[i], i == id(vibe_row) ? knob_accent(id(accent_hue))
+                                            : lv_color_hex(0x161616), 0);
+          }
           lv_label_set_text(id(clock_val), id(clock_analog) ? "Analog" : "Digital");
           lv_label_set_text(id(screen_off_val), knob::screen_off_label(id(screen_off_idx)));
           if (id(dim_at_night)) lv_obj_add_state(id(dim_switch), LV_STATE_CHECKED);
@@ -954,17 +1000,14 @@ script:
             lv_obj_set_style_border_color(
                 rows[i], i == id(settings_row) ? knob_accent(id(accent_hue))
                                                : lv_color_hex(0x161616), 0);
-  # Flip one of the on/off settings rows (1 click, 3 Wi-Fi saver).
+  # Flip the Wi-Fi saver row (3).
   - id: toggle_setting
     mode: queued
     parameters:
       row: int
     then:
       - lambda: |-
-          if (row == 1) {
-            id(detent_click) = !id(detent_click);
-            if (id(detent_click)) id(haptic_play)->execute(false, 1);
-          } else if (row == 3) {
+          if (row == 3) {
             id(wifi_saver) = !id(wifi_saver);
             knob_apply_wifi_saver(id(wifi_saver));
           }
@@ -992,6 +1035,10 @@ script:
               id(display_change)->execute(id(display_row), step);
               id(refresh_settings)->execute();
               break;
+            case 7:
+              id(vibe_change)->execute(id(vibe_row));
+              id(refresh_settings)->execute();
+              break;
             case 5:
               id(accent_hue) = knob::wrap_hue(id(accent_hue) + step * 5);
               id(apply_theme)->execute();
@@ -1003,7 +1050,7 @@ script:
               id(pending_steps) += step;
               id(show_volume)->execute();
               id(render_volume)->execute();
-              if (id(detent_click)) id(haptic_play)->execute(false, 1);
+              id(vibe_feel)->execute(knob::VIBE_DIAL);
               break;
             case 1: {
               lv_obj_t *r = id(target_roller)->obj;
@@ -1185,6 +1232,7 @@ touchscreen:
               int r = knob::settings_row_at(id(touch_y0));
               if (r >= 0) {
                 id(settings_row) = r;
+                if (r == 1) { id(open_vibe)->execute(); return; }
                 if (r == 2) { id(open_display)->execute(); return; }
                 if (r == 4) { id(open_colour)->execute(); return; }
                 if (r == 5) { id(open_about)->execute(); return; }
@@ -1205,6 +1253,18 @@ touchscreen:
             if (up || tap) id(back_to_settings)->execute();
             return;
           }
+          if (id(ui_mode) == 7) {  // vibration: a swipe up goes back, a tap flips a row
+            if (up) { id(back_to_settings)->execute(); return; }
+            if (tap) {
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0 && r < knob::VIBE_ROWS) {
+                id(vibe_row) = r;
+                id(vibe_change)->execute(r);
+              }
+              id(refresh_settings)->execute();
+            }
+            return;
+          }
           if (id(ui_mode) == 6) {  // display: a swipe up goes back, a tap changes a row
             if (up) { id(back_to_settings)->execute(); return; }
             if (tap) {
@@ -1220,7 +1280,7 @@ touchscreen:
 
           // Main screen.
           if (across) {
-            id(haptic_play)->execute(true, 1);  // like a hold: speaker changed
+            id(vibe_feel)->execute(knob::VIBE_SWIPE);
             id(send_action)->execute(g == knob::SWIPE_LEFT ? "next_target" : "previous_target");
             return;
           }
@@ -1233,17 +1293,17 @@ touchscreen:
           // Taps on the left and right edges skip tracks; anywhere else
           // plays or pauses.
           switch (knob::main_tap_zone(id(touch_x0), id(touch_y0))) {
-            // Taps buzz: a double click for a skip, one click to play or pause.
+            // Each can be switched off in Settings → Vibration.
             case knob::ZONE_PREVIOUS:
-              id(haptic_play)->execute(true, 10);
+              id(vibe_feel)->execute(knob::VIBE_SKIP);
               id(send_action)->execute("previous_track");
               break;
             case knob::ZONE_NEXT:
-              id(haptic_play)->execute(true, 10);
+              id(vibe_feel)->execute(knob::VIBE_SKIP);
               id(send_action)->execute("next_track");
               break;
             default:
-              id(haptic_play)->execute(true, 1);
+              id(vibe_feel)->execute(knob::VIBE_PLAY);
               // Animate now rather than when Home Assistant confirms.
               if (api::global_api_server != nullptr &&
                   api::global_api_server->is_connected() &&
@@ -1363,7 +1423,7 @@ interval:
           if (held < 600) return;
           id(long_fired) = true;
           lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
-          id(haptic_play)->execute(true, 1);
+          id(vibe_feel)->execute(knob::VIBE_HOLD);
           id(send_action)->execute("long_press");
   # Menus close, and the screen turns off, when nothing is touched.
   - interval: 1s
@@ -1868,20 +1928,13 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Vibrate on turn"
-              - switch:
-                  id: click_switch
+                  text: "Vibration"
+              - label:
                   align: RIGHT_MID
-                  x: -16
-                  width: 36
-                  height: 20
-                  clickable: false
-                  bg_color: 0x333333
-                  indicator:
-                    checked:
-                      bg_color: 0xFFB547
-                  knob:
-                    bg_color: 0x000000
+                  x: -20
+                  text_font: montserrat_12
+                  text_color: 0x8A8A8A
+                  text: "\uF054"
         - obj:
             id: set_row2
             align: TOP_MID
@@ -2058,6 +2111,153 @@ lvgl:
             text_font: inter_14
             text_color: 0x6E6E6E
             text: "Dim at night lowers the screen after sunset, using Home Assistant's sun."
+        - label:
+            align: TOP_MID
+            y: 300
+            styles: eyebrow
+            text_color: 0x6E6E6E
+            text: "SWIPE UP TO GO BACK"
+
+    # Settings → Vibration: a switch for each action. Tap a row (or pick it
+    # and turn the dial) to flip it; swipe up to go back.
+    - id: vibe_page
+      bg_color: 0x000000
+      widgets:
+        - label:
+            align: TOP_MID
+            y: 36
+            styles: eyebrow
+            text: "VIBRATION"
+        - obj:
+            id: vib_row0
+            align: TOP_MID
+            y: 58
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Dial"
+              - switch:
+                  id: vib_sw0
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - obj:
+            id: vib_row1
+            align: TOP_MID
+            y: 100
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Play / pause"
+              - switch:
+                  id: vib_sw1
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - obj:
+            id: vib_row2
+            align: TOP_MID
+            y: 142
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Skip track"
+              - switch:
+                  id: vib_sw2
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - obj:
+            id: vib_row3
+            align: TOP_MID
+            y: 184
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Swipe"
+              - switch:
+                  id: vib_sw3
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
+        - obj:
+            id: vib_row4
+            align: TOP_MID
+            y: 226
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Hold"
+              - switch:
+                  id: vib_sw4
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
         - label:
             align: TOP_MID
             y: 300

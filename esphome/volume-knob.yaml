@@ -212,6 +212,7 @@ api:
             id: haptic_play
             lra: !lambda "return lra;"
             effect: !lambda "return effect;"
+            twice: false
 
 # Security and updates (see docs/SECURITY.md):
 # - No web page and no network upload port, so nobody on the network or
@@ -535,13 +536,14 @@ script:
   # DRV2605: set up the motor mode, then play one library effect.
   # LRA open loop gives a clear buzz on this knob's motor (used for a
   # completed hold); ERM gives a lighter click (used for dial clicks).
-  # Effects: 1 strong click, 2 the same at 60%, 10 double click, 11 the
-  # same at 60%, 14 strong buzz.
+  # Effects: 1 strong click, 2 the same at 60%, 3 at 30%, 10 double click,
+  # 14 strong buzz.
   - id: haptic_play
     mode: restart
     parameters:
       lra: bool
       effect: int
+      twice: bool
     then:
       - lambda: |-
           id(haptic).write_byte(0x01, 0x00);  // out of standby
@@ -558,8 +560,11 @@ script:
             id(haptic).write_byte(0x17, 0x9B);  // clamp 3.3 V
             id(haptic).write_byte(0x03, 0x01);  // ERM library A
           }
+          // Twice: the effect, an 80 ms pause, the effect again.
           id(haptic).write_byte(0x04, effect);
-          id(haptic).write_byte(0x05, 0x00);
+          id(haptic).write_byte(0x05, twice ? 0x80 | 8 : 0x00);
+          id(haptic).write_byte(0x06, twice ? effect : 0x00);
+          id(haptic).write_byte(0x07, 0x00);
           id(haptic).write_byte(0x0C, 0x01);  // go
   # Show the volume number in place of the speaker-list hint for 3 s.
   # The status line at the top of the main screen: Wi-Fi (grey when
@@ -752,10 +757,10 @@ script:
       - lambda: |-
           if (!knob::vibe_on(id(vibe_mask), action)) return;
           switch (action) {
-            case knob::VIBE_DIAL: id(haptic_play)->execute(false, 1); break;   // light tick
-            case knob::VIBE_SKIP: id(haptic_play)->execute(true, 11); break;   // double, 60%
-            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 1); break;    // strong click
-            default: id(haptic_play)->execute(true, 2); break;                 // click, 60%
+            case knob::VIBE_DIAL: id(haptic_play)->execute(false, 1, false); break;  // light tick
+            case knob::VIBE_SKIP: id(haptic_play)->execute(true, 3, true); break;    // two soft clicks
+            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 2, false); break;   // click, 60%
+            default: id(haptic_play)->execute(true, 3, false); break;                // soft click, 30%
           }
   # Change one Display row: the clock face flips, the screen-off time steps
   # through its choices, dim at night flips.

@@ -292,7 +292,10 @@ time:
     id: ha_time
 
 http_request:
-  timeout: 10s
+  # Short: the knob can't react while a request waits for its first answer,
+  # and Home Assistant's art proxy for some players (Alexa, WiiM) can take
+  # 10 s or more to fail. Firmware downloads only need data within 4 s.
+  timeout: 4s
   # Checks HTTPS certificates (firmware updates from GitHub Pages). Album
   # art from a plain http:// ha_url is unaffected.
   verify_ssl: true
@@ -334,6 +337,9 @@ globals:
     type: int
     initial_value: "knob::VOLUME_STEP_DEFAULT"
   # The touch in progress.
+  - id: touch_on_clock
+    type: bool
+    initial_value: "false"
   - id: touch_down
     type: bool
     initial_value: "false"
@@ -1074,8 +1080,11 @@ touchscreen:
           id(touch_start_ms) = millis();
           id(touch_x0) = id(touch_x) = touch.x;
           id(touch_y0) = id(touch_y) = touch.y;
-          // The first touch on a dark screen or on the clock only wakes it.
-          id(touch_swallowed) = id(screen_off) || id(ui_mode) == 3;
+          // The first touch on a dark screen only wakes it. On the clock a
+          // swipe still counts (it changes the speaker), but a tap only
+          // closes the clock, so it can't start or stop music by accident.
+          id(touch_swallowed) = id(screen_off);
+          id(touch_on_clock) = id(ui_mode) == 3;
           if (id(screen_off)) id(wake_screen)->execute();
           if (id(ui_mode) == 3) id(close_menu)->execute();
           // On the colour screen, a touch on the ring picks the hue, and
@@ -1121,6 +1130,7 @@ touchscreen:
           bool up = g == knob::SWIPE_UP;
           bool down = g == knob::SWIPE_DOWN;
           bool tap = g == knob::TAP;
+          if (id(touch_on_clock) && tap) return;
 
           if (id(ui_mode) == 1) {  // speaker list
             if (down) { id(close_menu)->execute(); return; }

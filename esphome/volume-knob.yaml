@@ -67,6 +67,7 @@ esphome:
           knob_apply_wifi_saver(id(wifi_saver));
           knob_dial_setup();
       - script.execute: apply_theme
+      - script.execute: ble_when_offline
 
 esp32:
   variant: esp32s3
@@ -86,11 +87,14 @@ api:
   # Ask Home Assistant for the current status as soon as it connects, so a
   # restarted knob doesn't sit on placeholders.
   on_client_connected:
+    - script.execute: update_battery
     - delay: 2s
     - homeassistant.event:
         event: esphome.volume_knob
         data:
           action: refresh
+  on_client_disconnected:
+    - script.execute: update_battery
   actions:
     # Called by the blueprint after every change, as
     # esphome.volume_knob_show_status.
@@ -107,10 +111,15 @@ api:
         art_path: string
       then:
         - lambda: |-
+            bool other_speaker = target_index != id(target_index_g);
             id(target_index_g) = target_index;
             id(target_count_g) = target_count;
             id(target_names_g) = target_names;
             id(target_name_g) = target_name;
+            // Another speaker: the turn in progress belonged to the old one.
+            if (other_speaker) id(turn_base) = -1;
+            id(turn_unconfirmed) = false;
+            id(sent_steps) = 0;
             if (volume != id(volume_g) && id(volume_g) >= 0 && volume >= 0)
               id(show_volume)->execute();
             id(volume_g) = volume;
@@ -128,7 +137,7 @@ api:
               else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
               lv_obj_set_style_bg_color(dots[i], lv_color_hex(i == target_index ? 0xFFFFFF : 0x4A4A4A), 0);
             }
-            lv_label_set_text(id(volume_label), volume < 0 ? "--" : std::to_string(volume).c_str());
+            id(render_volume)->execute();
             if (volume < 0) lv_obj_add_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             else lv_obj_remove_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             lv_label_set_text(id(title_label), title.c_str());
@@ -223,6 +232,20 @@ wifi:
   # which anyone nearby could use while the hotspot is up. Wi-Fi is set
   # over USB (Improv serial: the site's Install button or ESPHome Web), or
   # over Bluetooth (below) once someone at the knob allows it.
+  # Wi-Fi back by itself: leave Bluetooth setup's "tap to allow" mode, or
+  # every tap would keep going to it instead of the main screen.
+  on_connect:
+    - script.stop: ble_when_offline
+    - ble.disable: {}
+    - lambda: |-
+        if (id(wifi_setup_waiting)) {
+          id(wifi_setup_waiting) = false;
+          id(hide_notice)->execute();
+        }
+    - script.execute: update_battery
+  on_disconnect:
+    - script.execute: update_battery
+    - script.execute: ble_when_offline
 
 improv_serial:
 
@@ -232,6 +255,10 @@ improv_serial:
 # Use Home Assistant's Improv via BLE integration, or improv-wifi.com.
 esp32_ble:
   id: ble
+  # Off until needed: Bluetooth and Wi-Fi share the radio, and with
+  # Bluetooth always on, Wi-Fi in the metal case kept failing to connect.
+  # ble_when_offline turns it on after a minute without Wi-Fi, for setup.
+  enable_on_boot: false
 
 improv_ble:
   authorizer: wifi_setup_allowed
@@ -278,6 +305,34 @@ globals:
   - id: sent_steps
     type: int
     initial_value: "0"
+  # A turn was sent and the speaker hasn't confirmed it yet (show_status).
+  # The next turn waits, so a slow speaker never gets several turns that
+  # each start from a stale volume.
+  - id: turn_unconfirmed
+    type: bool
+    initial_value: "false"
+  - id: turn_sent_ms
+    type: uint32_t
+    initial_value: "0"
+  # The turn in progress: the volume it started from (-1: none) and the
+  # detents since. While it lasts the screen shows base + detents, and the
+  # blueprint sets that level, so late or stale reports from a speaker
+  # (an Echo can report the old volume again a second after a change)
+  # neither move the number nor lose turns. It ends 2.5 s after the last
+  # detent, or when the speaker changes.
+  - id: turn_base
+    type: int
+    initial_value: "-1"
+  - id: turn_total
+    type: int
+    initial_value: "0"
+  - id: last_turn_ms
+    type: uint32_t
+    initial_value: "0"
+  # The blueprint's volume per click, learned from confirmed turns.
+  - id: volume_step
+    type: int
+    initial_value: "knob::VOLUME_STEP_DEFAULT"
   # The touch in progress.
   - id: touch_down
     type: bool
@@ -473,11 +528,18 @@ script:
           id(haptic).write_byte(0x05, 0x00);
           id(haptic).write_byte(0x0C, 0x01);  // go
   # Show the volume number in place of the speaker-list hint for 3 s.
-  # The battery meter at the top of the main screen: a bolt on USB power,
-  # otherwise an icon and the percentage, red when low.
+  # The status line at the top of the main screen: Wi-Fi (grey when
+  # connected, dim until Home Assistant connects, red with no Wi-Fi), then
+  # the battery (a bolt on USB power, otherwise an icon and the percentage,
+  # red when low).
   - id: update_battery
     then:
       - lambda: |-
+          bool wifi_on = wifi::global_wifi_component->is_connected();
+          bool ha_on = wifi_on && api::global_api_server != nullptr &&
+                       api::global_api_server->is_connected();
+          lv_obj_set_style_text_color(id(wifi_label),
+              lv_color_hex(!wifi_on ? 0xFF5A4F : ha_on ? 0x8A8A8A : 0x4A4A4A), 0);
           int pct = knob::battery_percent(id(battery_voltage).state);
           char buf[24];
           if (pct > 100 || pct < 0) snprintf(buf, sizeof(buf), "%s", knob::battery_icon(pct));
@@ -523,6 +585,17 @@ script:
             lv_label_set_text(id(overlay_icon), "\uF04B");
           }
   # One frame of the playing wave. The bars are made the first time.
+  # Bluetooth Wi-Fi setup is only offered after a minute without Wi-Fi.
+  - id: ble_when_offline
+    mode: single
+    then:
+      - delay: 60s
+      - if:
+          condition:
+            not:
+              wifi.connected:
+          then:
+            - ble.enable: {}
   - id: update_wave
     then:
       - lambda: |-
@@ -546,6 +619,15 @@ script:
             lv_obj_set_height(bars[i], h);
             lv_obj_set_y(bars[i], (22 - h) / 2);
           }
+  # The volume number: the speaker's last confirmed volume plus the turns
+  # it hasn't confirmed yet.
+  - id: render_volume
+    then:
+      - lambda: |-
+          int v = id(turn_base) >= 0
+                      ? knob::shown_volume(id(turn_base), id(turn_total), id(volume_step))
+                      : id(volume_g);
+          lv_label_set_text(id(volume_label), v < 0 ? "--" : std::to_string(v).c_str());
   - id: show_volume
     then:
       - lambda: |-
@@ -874,8 +956,12 @@ script:
               id(apply_theme)->execute();
               break;
             case 0:
+              if (id(turn_base) < 0) { id(turn_base) = id(volume_g); id(turn_total) = 0; }
+              id(turn_total) += step;
+              id(last_turn_ms) = millis();
               id(pending_steps) += step;
               id(show_volume)->execute();
+              id(render_volume)->execute();
               if (id(detent_click)) id(haptic_play)->execute(false, 1);
               break;
             case 1: {
@@ -1019,6 +1105,10 @@ touchscreen:
           id(last_input_ms) = millis();
           // A short hold leaves "Hold..." up; clear it.
           // While Bluetooth Wi-Fi setup waits, a tap allows it.
+          if (id(wifi_setup_waiting) && wifi::global_wifi_component->is_connected()) {
+            id(wifi_setup_waiting) = false;
+            id(hide_notice)->execute();
+          }
           if (id(wifi_setup_waiting)) {
             id(wifi_setup_allowed).publish_state(true);
             id(wifi_setup_allowed).publish_state(false);
@@ -1130,7 +1220,8 @@ interval:
           if (id(screen_off) || id(ui_mode) != 0 || !id(playing_g)) return;
           if (lv_obj_has_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN)) return;
           id(update_wave)->execute();
-  # Send the detents added up since the last turn, at most every 200 ms.
+  # Send the detents added up since the last turn, at most every 200 ms,
+  # and only once the speaker has confirmed the last turn (or 2.5 s passed).
   # Turns while Home Assistant isn't connected are dropped.
   - interval: 200ms
     then:
@@ -1140,9 +1231,27 @@ interval:
             lv_obj_add_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN);
           }
+          // No confirmation in time: stop waiting for it.
+          if (id(turn_unconfirmed) && millis() - id(turn_sent_ms) >= knob::TURN_ACK_MS) {
+            id(turn_unconfirmed) = false;
+            id(sent_steps) = 0;
+          }
+          // The turn is over: learn the volume per click from where the
+          // speaker settled, then show the speaker's own volume again.
+          if (id(turn_base) >= 0 && id(pending_steps) == 0 && !id(turn_unconfirmed) &&
+              millis() - id(last_turn_ms) >= knob::TURN_HOLD_MS) {
+            id(volume_step) = knob::learn_step(id(turn_base), id(volume_g),
+                                               id(turn_total), id(volume_step));
+            id(turn_base) = -1;
+            id(render_volume)->execute();
+          }
       - if:
           condition:
-            lambda: "return id(pending_steps) != 0;"
+            lambda: |-
+              if (id(pending_steps) == 0) return false;
+              if (id(turn_unconfirmed) &&
+                  millis() - id(turn_sent_ms) < knob::TURN_ACK_MS) return false;
+              return true;
           then:
             - lambda: |-
                 id(sent_steps) = id(pending_steps);
@@ -1150,12 +1259,22 @@ interval:
             - if:
                 condition: api.connected
                 then:
+                  - lambda: |-
+                      id(turn_unconfirmed) = true;
+                      id(turn_sent_ms) = millis();
                   - homeassistant.event:
                       event: esphome.volume_knob
                       data:
                         action: rotate
                         steps: !lambda "return id(sent_steps);"
+                        # The whole turn, so the blueprint can set an exact
+                        # level instead of stepping from a stale volume.
+                        turn_base: !lambda "return id(turn_base);"
+                        turn_total: !lambda "return id(turn_total);"
                 else:
+                  - lambda: |-
+                      id(sent_steps) = 0;
+                      id(render_volume)->execute();
                   - script.execute:
                       id: show_toast
                       text: "Not connected"
@@ -1356,14 +1475,34 @@ lvgl:
               bg_opa: COVER
               pad_all: 4
             clickable: false
-        # Battery meter (update_battery), above the speaker name.
-        - label:
-            id: battery_label
+        # Status line (update_battery), above the speaker name: Wi-Fi, then
+        # the battery.
+        - obj:
             align: TOP_MID
-            y: 19
-            text_font: montserrat_12
-            text_color: 0x8A8A8A
-            text: ""
+            y: 18
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              flex_flow: ROW
+              flex_align_cross: CENTER
+              pad_column: 8
+            widgets:
+              - label:
+                  id: wifi_label
+                  text_font: montserrat_12
+                  text_color: 0xFF5A4F
+                  text: "\uF1EB"
+              - label:
+                  id: battery_label
+                  text_font: montserrat_12
+                  text_color: 0x8A8A8A
+                  text: ""
         - label:
             id: target_label
             align: TOP_MID

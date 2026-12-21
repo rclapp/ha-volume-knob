@@ -218,7 +218,29 @@ static void test_wave() {
     for (int b = 0; b < WAVE_BARS / 2; b++) CHECK_EQ(wave_height(b, t), wave_height(WAVE_BARS - 1 - b, t));
 }
 
+
+static void test_turn_volume() {
+  CHECK_EQ(knob::shown_volume(-1, 3, 2), -1);
+  CHECK_EQ(knob::shown_volume(50, 0, 2), 50);
+  CHECK_EQ(knob::shown_volume(50, 3, 2), 56);
+  CHECK_EQ(knob::shown_volume(50, -4, 5), 30);
+  CHECK_EQ(knob::shown_volume(98, 5, 2), 100);
+  CHECK_EQ(knob::shown_volume(3, -5, 2), 0);
+  CHECK_EQ(knob::learn_step(50, 56, 3, 2), 2);
+  CHECK_EQ(knob::learn_step(50, 65, 3, 2), 5);
+  CHECK_EQ(knob::learn_step(50, 40, -2, 2), 5);
+  CHECK_EQ(knob::learn_step(50, 51, 1, 4), 1);
+  CHECK_EQ(knob::learn_step(96, 100, 5, 3), 3);   // hit the top: keep
+  CHECK_EQ(knob::learn_step(4, 0, -5, 3), 3);     // hit the bottom: keep
+  CHECK_EQ(knob::learn_step(50, 50, 2, 3), 3);    // no change: keep
+  CHECK_EQ(knob::learn_step(50, 54, -2, 3), 3);   // wrong way (someone else): keep
+  CHECK_EQ(knob::learn_step(-1, 54, 2, 3), 3);
+  CHECK_EQ(knob::learn_step(10, 90, 1, 3), 10);   // capped
+  CHECK_EQ(knob::learn_step(50, 52, 0, 3), 3);
+}
+
 int main() {
+  test_turn_volume();
   test_wave();
   test_display_settings();
   test_battery_icon();

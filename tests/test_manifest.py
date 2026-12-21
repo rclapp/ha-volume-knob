@@ -76,3 +76,12 @@ def test_bluetooth_wifi_setup_needs_a_tap():
     block = text.split("\nimprov_ble:")[1].split("\n\n")[0]
     assert "authorizer: wifi_setup_allowed" in block
     assert "id: wifi_setup_allowed" in text
+
+
+def test_wifi_reconnect_leaves_tap_to_allow():
+    # If Wi-Fi comes back by itself while Bluetooth setup waits for a tap,
+    # the knob must leave that mode, or every tap is swallowed by it.
+    text = CONFIG.read_text()
+    wifi = text.split("\nwifi:")[1].split("\nimprov_serial:")[0]
+    assert "on_connect:" in wifi and "id(wifi_setup_waiting) = false" in wifi
+    assert "id(wifi_setup_waiting) && wifi::global_wifi_component->is_connected()" in text

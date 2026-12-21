@@ -207,9 +207,16 @@ face, screen-off time, dim at night, Wi-Fi saver and accent color.
   accent color maths) is in `esphome/knob_logic.h`, with C++ unit tests in
   `tests/native/` that run on a computer.
 - **The dial isn't a quadrature encoder:** each detent is one pulse on one
-  of two pins (clockwise GPIO 8, anticlockwise GPIO 7). The pulses are
-  counted in an interrupt (`knob_dial.h`), because screen redraws can hold
-  the main loop long enough to miss a pulse on a fast turn.
+  of two pins (clockwise GPIO 8, anticlockwise GPIO 7). The pins are
+  sampled every millisecond by a hardware timer (`knob_dial.h`), because
+  screen redraws can hold the main loop long enough to miss a pulse on a
+  fast turn.
+- **While you turn,** the screen shows the volume the turn started from
+  plus your clicks, and ignores what the speaker reports until 2.5 s after
+  the last click. For a single speaker the knob's level is set exactly, so
+  a speaker that reports late (an Echo) can't make the number jump back or
+  lose clicks. The next turn is sent once the speaker confirms the last,
+  so a big turn on an Echo lands in two steps.
 - **Battery** in Home Assistant: `Battery` (%, unknown on USB power, since
   the rail is then the charger) and `USB power`. The reading is averaged
   over 30 s.

@@ -225,4 +225,32 @@ inline std::string art_url(const std::string &art_path, const std::string &confi
   return art_path[0] == '/' ? base + art_path : base + "/" + art_path;
 }
 
+
+// Volume while turning. The knob shows the last volume the speaker
+// confirmed plus the detents not yet confirmed, so the number follows the
+// dial even when a speaker (an Echo, through Amazon's cloud) is slow to
+// report back. -1 means no volume is known.
+constexpr int VOLUME_STEP_DEFAULT = 2;
+// How long to wait for the speaker to confirm a turn before sending the next.
+constexpr uint32_t TURN_ACK_MS = 2500;
+// How long after the last detent a turn lasts.
+constexpr uint32_t TURN_HOLD_MS = 2500;
+inline int shown_volume(int confirmed, int steps, int step) {
+  if (confirmed < 0) return -1;
+  int v = confirmed + steps * step;
+  return v < 0 ? 0 : (v > 100 ? 100 : v);
+}
+// Learns the blueprint's volume per click from a confirmed turn: `before`
+// and `after` are volumes in %, `steps` the detents sent. A turn that hit
+// 0 or 100 says nothing, so the old value is kept.
+inline int learn_step(int before, int after, int steps, int old_step) {
+  if (before < 0 || after < 0 || steps == 0 || after == before) return old_step;
+  if (after <= 0 || after >= 100) return old_step;
+  int d = after - before;
+  if ((d > 0) != (steps > 0)) return old_step;
+  int a = d < 0 ? -d : d, n = steps < 0 ? -steps : steps;
+  int s = (a + n / 2) / n;
+  return s < 1 ? old_step : (s > 10 ? 10 : s);
+}
+
 }  // namespace knob

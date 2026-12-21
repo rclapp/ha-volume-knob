@@ -84,6 +84,15 @@ static void test_battery() {
   CHECK_EQ(battery_percent(std::numeric_limits<float>::quiet_NaN()), -1);
   CHECK_EQ(battery_percent(4.70f), 101);  // on USB
   CHECK_EQ(battery_percent(4.36f), 101);
+  // USB power with a margin (-1 unknown, 0 off, 1 on).
+  CHECK_EQ(usb_state(-1, 4.70f), 1);
+  CHECK_EQ(usb_state(-1, 3.90f), 0);
+  CHECK_EQ(usb_state(-1, 4.30f), 0);
+  CHECK_EQ(usb_state(0, 4.30f), 0);   // in the margin: unchanged
+  CHECK_EQ(usb_state(1, 4.30f), 1);
+  CHECK_EQ(usb_state(1, 4.20f), 0);
+  CHECK_EQ(usb_state(0, 4.40f), 1);
+  CHECK_EQ(usb_state(1, std::numeric_limits<float>::quiet_NaN()), 1);
   CHECK_EQ(battery_percent(4.30f), 100);
   CHECK_EQ(battery_percent(4.20f), 100);
   CHECK_EQ(battery_percent(3.85f), 60);

@@ -127,6 +127,16 @@ inline int battery_percent(float v) {
   return 100;
 }
 
+// USB power from one raw rail reading, with a margin so a reading near the
+// edge can't flip it back and forth: on over 4.35 V, off under 4.25 V,
+// otherwise as before. prev and the result: -1 unknown, 0 off, 1 on.
+inline int usb_state(int prev, float v) {
+  if (std::isnan(v)) return prev;
+  if (v > 4.35f) return 1;
+  if (v < 4.25f) return 0;
+  return prev < 0 ? 0 : prev;
+}
+
 // The battery icon (Font Awesome glyphs in LVGL's built-in fonts) for a
 // battery_percent() result: a bolt on USB power, empty when unknown.
 inline const char *battery_icon(int pct) {

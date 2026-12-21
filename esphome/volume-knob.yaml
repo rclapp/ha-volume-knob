@@ -507,6 +507,10 @@ globals:
   - id: fav_open_ms
     type: uint32_t
     initial_value: "0"
+  # USB power from the raw battery reading: -1 unknown, 0 off, 1 on.
+  - id: usb_now
+    type: int
+    initial_value: "-1"
   # The Favorites row selected when the finger went down.
   - id: fav_row_at_press
     type: int
@@ -1557,6 +1561,18 @@ sensor:
     attenuation: 12db
     update_interval: 5s
     accuracy_decimals: 2
+    # Plugged in: two light ticks and "Charging", from the raw reading so
+    # it comes within 5 s rather than after the 30 s average. Not at start.
+    on_raw_value:
+      - lambda: |-
+          int was = id(usb_now);
+          id(usb_now) = knob::usb_state(was, x * 2.0f);
+          if (was == 0 && id(usb_now) == 1) {
+            id(haptic_play)->execute(false, 1, true);
+            id(last_input_ms) = millis();
+            if (id(screen_off)) id(wake_screen)->execute();
+            if (id(ui_mode) == 0) id(show_toast)->execute("Charging");
+          }
     filters:
       - multiply: 2.0
       # Average 30 s of readings so the percentage doesn't jump with load

@@ -96,8 +96,11 @@ Upload over Wi-Fi takes about 20 s.
 
 - After pushing a blueprint change, GitHub's raw file cache can serve the
   old version for about 5 minutes: re-import after that.
-- The blueprint's queue is `queued`, `max: 2`, `max_exceeded: silent` on
-  purpose: never replay a backlog of turns. Don't let refresh triggers
-  flood it (position-only updates are filtered out).
+- The blueprint runs `queued`, `max: 10`. A turn waits (up to 2 s) for the
+  speakers to report the new volume, so the next turn starts from the real
+  volume: Echos report about a second late, and turns from a stale volume
+  were lost. The knob (0.11+) sends its next turn only after the last is
+  confirmed, so turns don't pile up. Don't let refresh triggers flood the
+  queue (position-only updates are filtered out).
 - Alexa groups need Alexa Media Player PRs #3886/#3887/#3888 for
   per-speaker stepping and prompt volumes; see the README.

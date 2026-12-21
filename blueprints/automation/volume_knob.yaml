@@ -120,11 +120,13 @@ blueprint:
       selector:
         text: {}
 
-# A short queue: turns that arrive while the speakers are still changing
-# are dropped, so the volume never keeps moving after the knob stops. The
-# knob adds up its detents and sends one turn about every 200 ms.
+# Runs one at a time. A turn waits until the speakers report their new
+# volume (up to 2 s), so the next turn starts from the real volume even on
+# a slow speaker like an Echo. The knob (0.11 and later) sends its next
+# turn only after this one is confirmed, adding up the detents meanwhile,
+# so turns don't pile up; the room in the queue is for status refreshes.
 mode: queued
-max: 2
+max: 10
 max_exceeded: silent
 
 variables:
@@ -158,7 +160,7 @@ conditions:
     value_template: "{{ targets | count > 0 }}"
   # A playing player updates its position every few seconds. Skip those
   # refreshes: they would only resend the same status, and could fill the
-  # short queue and push out a turn of the knob.
+  # queue and push out a turn of the knob.
   - condition: template
     value_template: >-
       {% if trigger.id != 'refresh' or trigger.from_state is none
@@ -257,6 +259,23 @@ actions:
                          | map(attribute='entity') | list }}
                   data:
                     volume_level: "{{ repeat.item }}"
+          # Wait for the speakers to report the new volume, so the status
+          # sent next, and the next turn, use it rather than a stale one.
+          - if:
+              - condition: template
+                value_template: "{{ plan | count > 0 }}"
+            then:
+              - wait_template: >-
+                  {% set ns = namespace(done=true) %}
+                  {% for p in plan %}
+                    {% set v = state_attr(p.entity, 'volume_level') %}
+                    {% if not (v is number and (v - p.level) | abs < 0.006) %}
+                      {% set ns.done = false %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ ns.done }}
+                timeout: "00:00:02"
+                continue_on_timeout: true
       - alias: "Press: play or pause"
         conditions:
           - condition: template

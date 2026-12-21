@@ -251,9 +251,10 @@ it in the published guide.
 
 - **Never replay a backlog of detents.** It keeps one volume command
   queued and drops extra detents. Here, the knob adds up detents and sends
-  one turn about every 200 ms, and the blueprint runs one turn with one
-  waiting and drops the rest. Done in the blueprint; the knob side is
-  phase 3.
+  one turn about every 200 ms. The blueprint waits for each turn to be
+  reported by the speakers before the next (slow Echos lost turns when
+  each started from a stale volume), and from 0.11 the knob sends its next
+  turn only after the last is confirmed, adding up detents meanwhile.
 - **Show the volume the speakers report,** not a guess. The screen's volume
   comes from Home Assistant after each change.
 

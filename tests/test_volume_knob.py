@@ -61,13 +61,13 @@ async def calls(hass, request):
     mocks = {
         name: async_mock_service(hass, domain, service)
         for name, (domain, service) in {
-            "volume": ("media_player", "volume_set"),
             "play_pause": ("media_player", "media_play_pause"),
             "next": ("media_player", "media_next_track"),
             "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
         }.items()
     }
+    mocks["volume"] = speaker_volume_set(hass)
     assert await async_setup_component(
         hass,
         "automation",
@@ -97,6 +97,27 @@ async def calls(hass, request):
     assert hass.states.get("automation.volume_knob").state == "on"
     yield mocks
     dest.unlink()
+
+
+def speaker_volume_set(hass, delay=0.0):
+    """Mock media_player.volume_set like a real speaker: it records the
+    call, then reports the new volume (after `delay` seconds)."""
+    import asyncio
+
+    recorded = []
+
+    async def volume_set(call):
+        recorded.append(call)
+        if delay:
+            await asyncio.sleep(delay)
+        for e in call.data["entity_id"]:
+            old = hass.states.get(e)
+            attrs = dict(old.attributes) if old else {}
+            attrs["volume_level"] = call.data["volume_level"]
+            hass.states.async_set(e, old.state if old else "idle", attrs)
+
+    hass.services.async_register("media_player", "volume_set", volume_set)
+    return recorded
 
 
 async def knob(hass, action, device_id=KNOB, **data):
@@ -136,7 +157,7 @@ async def test_turn_clamps_and_skips_unchanged(hass, calls):
     await knob(hass, "rotate", steps=5)
     assert volume_calls(calls) == [(("media_player.office",), 1.0)]
     calls["volume"].clear()
-    hass.states.async_set("media_player.office", "idle", {"volume_level": 1.0})
+    assert hass.states.get("media_player.office").attributes["volume_level"] == 1.0
     await knob(hass, "rotate", steps=5)
     assert calls["volume"] == []
 
@@ -264,30 +285,67 @@ async def test_minimal_inputs(hass):
     dest.unlink()
 
 
-async def test_fast_spin_does_not_pile_up(hass, calls):
-    """Turns that arrive while speakers are slow are dropped, not replayed."""
+async def test_slow_speaker_gets_every_turn_from_its_real_volume(hass, calls):
+    """An Echo reports its new volume late. Each turn waits for the last to
+    be reported, so turns in a row add up instead of reusing a stale volume."""
     import asyncio
 
-    release = asyncio.Event()
-    started = []
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    calls["status"].clear()
+    # Stays at the old volume for 0.3 s after each call, like Amazon's cloud.
+    slow = []
 
     async def slow_volume_set(call):
-        started.append(call.data["volume_level"])
-        await release.wait()
+        slow.append(call.data["volume_level"])
+        await asyncio.sleep(0)
+        level = call.data["volume_level"]
+
+        async def report():
+            await asyncio.sleep(0.3)
+            hass.states.async_set("media_player.kitchen", "idle", {"volume_level": level})
+
+        hass.async_create_task(report())
 
     hass.services.async_register("media_player", "volume_set", slow_volume_set)
-    for _ in range(6):
+    for _ in range(3):
         hass.bus.async_fire(
             "esphome.volume_knob",
             {"device_id": KNOB, "action": "rotate", "steps": "1"},
         )
-    await asyncio.sleep(0.05)
-    release.set()
+    await asyncio.sleep(1.5)
     await hass.async_block_till_done()
-    # One turn runs and one waits; the other four are dropped. Each run sets
-    # the group's two speakers, and the mock leaves their volumes unchanged.
-    assert started == [0.32, 0.52, 0.32, 0.52]
+    assert slow == [0.33, 0.35, 0.37]
+    assert hass.states.get("media_player.kitchen").attributes["volume_level"] == 0.37
+    # The knob is told the confirmed volume after each turn, never a stale one.
+    sent = [c.data["volume"] for c in calls["status"]]
+    assert sent and sent[-1] == 37
+    assert sent == sorted(sent)
 
+
+async def test_speaker_that_never_reports_does_not_block(hass, calls):
+    """A speaker that never reports its volume holds a turn for at most 2 s."""
+    import asyncio
+    import time
+
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    calls["status"].clear()
+    silent = []
+
+    async def silent_volume_set(call):
+        silent.append(call.data["volume_level"])
+
+    hass.services.async_register("media_player", "volume_set", silent_volume_set)
+    t0 = time.monotonic()
+    hass.bus.async_fire(
+        "esphome.volume_knob", {"device_id": KNOB, "action": "rotate", "steps": "1"}
+    )
+    await asyncio.sleep(2.5)
+    await hass.async_block_till_done()
+    assert silent == [0.33]
+    assert calls["status"], "status is still sent after the wait"
+    assert time.monotonic() - t0 < 4
 
 
 @pytest.mark.parametrize("calls", ["auto"], indirect=True)

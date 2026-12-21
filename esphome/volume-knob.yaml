@@ -17,7 +17,8 @@
 #   swipe up               Favorites (asks the blueprint with favorites)
 #   swipe down from top    settings
 # Favorites: turn or drag to choose, tap to play it on the selected speaker
-# (play_favorite with its index), swipe left or right to go back. Settings: tap a switch row to flip it, tap Brightness and turn
+# (play_favorite with its index), swipe down to go back (from the title, or
+# with the first row showing, since a drag in the list scrolls). Settings: tap a switch row to flip it, tap Brightness and turn
 # to change it, tap Accent color or About to open them; swipe up to go
 # back. Menus close by themselves after 15 s.
 #
@@ -219,6 +220,7 @@ api:
       variables:
         message: string
       then:
+        - lambda: "id(move_wait_ms) = 0;"
         - script.execute:
             id: show_toast
             text: !lambda "return message;"
@@ -503,6 +505,14 @@ globals:
     type: bool
     initial_value: "false"
   - id: fav_open_ms
+    type: uint32_t
+    initial_value: "0"
+  # The Favorites row selected when the finger went down.
+  - id: fav_row_at_press
+    type: int
+    initial_value: "0"
+  # When a hold asked to move the music; 0 once Home Assistant answers.
+  - id: move_wait_ms
     type: uint32_t
     initial_value: "0"
   - id: art_path_g
@@ -1246,6 +1256,8 @@ touchscreen:
           // closes the clock, so it can't start or stop music by accident.
           id(touch_swallowed) = id(screen_off);
           id(touch_on_clock) = id(ui_mode) == 3;
+          if (id(ui_mode) == 1)
+            id(fav_row_at_press) = lv_roller_get_selected(id(target_roller)->obj);
           if (id(screen_off)) id(wake_screen)->execute();
           if (id(ui_mode) == 3) id(close_menu)->execute();
           // On the colour screen, a touch on the ring picks the hue, and
@@ -1294,7 +1306,12 @@ touchscreen:
           if (id(touch_on_clock) && tap) return;
 
           if (id(ui_mode) == 1) {  // favorites: a drag up or down scrolls (LVGL)
-            if (across) { id(close_menu)->execute(); return; }
+            // Swipe down goes back, like swipe up leaves Settings: from the
+            // title, or when the list was already at its first row.
+            if (down && (id(touch_y0) < 100 || id(fav_row_at_press) == 0)) {
+              id(close_menu)->execute();
+              return;
+            }
             if (tap) id(pick_favorite)->execute();
             return;
           }
@@ -1500,10 +1517,17 @@ interval:
           id(vibe_feel)->execute(knob::VIBE_HOLD);
           id(show_toast)->execute("Moving music...");
           id(send_action)->execute("move_here");
+          if (api::global_api_server->is_connected()) id(move_wait_ms) = millis();
   # Menus close, and the screen turns off, when nothing is touched.
   - interval: 1s
     then:
       - lambda: |-
+          // A hold that Home Assistant never answered: most likely its
+          // blueprint is older than this knob.
+          if (id(move_wait_ms) && millis() - id(move_wait_ms) > 6000) {
+            id(move_wait_ms) = 0;
+            id(show_toast)->execute("No answer. Update the blueprint");
+          }
           if (id(screen_off) || id(touch_down)) return;
           uint32_t idle = millis() - id(last_input_ms);
           uint32_t clock_after =

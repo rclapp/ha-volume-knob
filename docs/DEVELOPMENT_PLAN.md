@@ -239,17 +239,48 @@ EQ.
 
 ### Stage 5: move the music between speakers (owner request)
 
-- From the knob, move what's playing from one speaker or group to another:
-  for example, pick a target in the speaker list and choose "Move music
-  here" rather than only "control this one".
-- Find out what each source allows. Music Assistant has
-  `music_assistant.transfer_queue`; WiiM can join and unjoin groups
-  (`media_player.join` / `unjoin`); Spotify Connect can switch its device
-  (`media_player.select_source`); Alexa Media Player can move Amazon Music
-  between Echos only in some cases.
-- Likely shape: the knob sends a `transfer` event with the target, and the
-  blueprint picks the method for that player, with a fallback message on
-  the knob when the source can't move.
+**Move the music here** (owner decision, 2026-12-21): swipe to a speaker,
+then **hold**, and what's playing moves to it. Hold stops changing speaker:
+swipes and the list already do that, and a hold suits a deliberate action.
+
+What can move, from the owner's setup:
+
+| Music on | Moves with | Reaches |
+|---|---|---|
+| Spotify (most listening) | `media_player.select_source` on the Spotify entity, with the speaker's Spotify Connect name | Every Echo and Alexa speaker group, and WiiMs that Spotify lists. Spotify lists only devices it can see, so a sleeping WiiM may be missing. |
+| A WiiM's own source (radio, line in) | `media_player.join` (WiiM to WiiM only) | Other WiiMs. That adds a speaker rather than moving; true moving needs an `unjoin` of the old one, to be tested. |
+| Amazon Music on an Echo | Nothing reliable in Alexa Media Player | The knob says it can't move this music. |
+
+No Music Assistant here, so `music_assistant.transfer_queue` is left for
+other setups.
+
+**How it works:**
+1. The knob sends `move_here` on a hold (0.12). Old knobs still send
+   `long_press`, which keeps meaning "next speaker".
+2. The blueprint finds the music: the playback player (Spotify) when it is
+   playing, else the first playing speaker in the list.
+3. It picks the method: Spotify, if the selected speaker's name (or its
+   group's name) is in Spotify's `source_list`, matched without case;
+   otherwise WiiM join when both ends are WiiMs. Otherwise nothing moves.
+4. It tells the knob what happened with a new `show_message` action: "Moved
+   to Kitchen", "Nothing playing", "Already playing here", "Can't move this
+   music", or "Kitchen isn't in Spotify" when Spotify can't see it.
+5. Follow mode then shows the song on the new speaker by itself, because
+   Spotify's `source` now names it.
+
+**Knob (0.12):** while holding, the toast reads "Hold to move here" from
+0.25 s; at 0.6 s the hold click, "Moving music...", then the blueprint's
+message. The release notes and README say Hold has a new job.
+
+**Tests:** blueprint tests for each row of the table and each message
+(Spotify name matching, a group, a missing device, nothing playing,
+already there, old `long_press`). On the knob: move Spotify from a WiiM to
+an Echo, to an Alexa group and back, with the owner there to hear it.
+
+**Later:** hold on a speaker in the list to *add* it to what's playing
+(WiiM join, or a Spotify group where the Alexa app has one); an optional
+"Spotify names" input if a speaker's Spotify name differs from Home
+Assistant's.
 - **A knob per zone** (owner request): one knob for upstairs, one for
   downstairs, each cycling only through its own speakers. The blueprint
   already allows this: each automation is tied to one knob (the event's

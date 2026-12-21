@@ -25,13 +25,19 @@ flowchart LR
   the same amount, so the balance between them is kept.
 - **Tap** the album art to play or pause; tap the left or right edge to
   skip. Each gives a light tick (two for a skip).
-- **Hold** to move to the next speaker or group (with a click), **swipe**
-  left or right to step through them, or **swipe up** for the full list.
+- **Swipe** left or right to pick a speaker or group.
+- **Hold** to move the music to it (with a click): Spotify moves to the
+  speaker, and other music on a WiiM is added to another WiiM. The knob
+  says what happened, for example "Moved to Echo Studio".
+- **Swipe up** for Favorites: your own list, then your Spotify playlists.
+  Turn or drag to choose, tap to play it on the selected speaker, swipe
+  down to go back.
 - **Swipe down** for settings: brightness, vibration (on or off for the
   dial, play / pause, skips, swipes and hold), display (clock face, when
   the screen turns off, dim at night), power saver (lets the Wi-Fi radio
   sleep between messages), accent color (a touch color ring), and About.
 - **Battery** shows at the top of the screen, and in Home Assistant.
+  Plugging in gives two light ticks and "Charging".
 - **The screen** shows the selected speaker, its volume while you turn, and
   the song, artist and album art from whatever is playing: Spotify, Amazon
   Music on an Echo, or any source on a WiiM.
@@ -128,6 +134,8 @@ Open **Rotary volume knob** and choose:
 | Now playing player | The player whose song is shown, for example your Spotify player. |
 | Now playing source | **Always the player above** (default); **Follow the selected speaker**; or **Whatever is playing**, which picks up Amazon Music on an Echo or any source on a WiiM with no other setup. |
 | Volume per click | 2% by default. Echos always move one of their 30 levels per click, like a press of their own volume button (see [Echo volume](#echo-volume)). |
+| Favorites (knob 0.12+) | **My list, then my Spotify playlists** (default), or **Only my list**. Spotify's playlists come from the Now playing player when it's Spotify. |
+| My favorites | Optional. Your own favorites, shown first: each a `name` and what to `play`, either a Spotify link, a script (it gets `speaker` and `speakers`), or other media the speaker can play. For example `[{name: Morning jazz, play: "spotify:playlist:37i9dQZF1DXbITWG1ZJKYt"}, {name: Radio, play: script.my_radio}]`. |
 | Spotify volume | On by default. When Spotify is playing on the selected speaker, the knob turns Spotify's volume, as the Spotify app does: quicker on an Echo than through Alexa. |
 | Volume overrides | Optional. Set a speaker's volume through another entity, for example a WiiM's Alexa entity through its WiiM entity, which responds faster. |
 | Knob ESPHome name | The knob's ESPHome name, usually `volume_knob`, so the screen gets its status. |

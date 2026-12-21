@@ -237,6 +237,20 @@ whole group plays, and Spotify only when it plays on the selected speaker.
 Still open: deep sleep on battery, low-battery protection,
 EQ.
 
+**Done in 0.12:** hold moves the music to the selected speaker (Stage 5),
+swipe up opens Favorites (Stage 5b) and swipe down closes it, a list icon
+over swipe up, two light ticks and "Charging" when plugged in
+(`knob::usb_state`, from the raw battery reading), and "No answer. Update
+the blueprint" when a hold gets no reply. Blueprint at the same time: Echos
+step one of their 30 levels per click, Spotify's volume when Spotify plays
+on the speaker, and Spotify read again right after a tap. Tested on the
+owner's knob: moving Spotify between Echos, groups and Living Room, and
+playing playlists from Favorites.
+
+**Towards 1.0:** a release once everything is stable with testers: Echo
+volume confirmed by feel, Favorites scrolling, battery life measured, and
+no open bugs from testers.
+
 ### Stage 5: move the music between speakers (owner request)
 
 **Move the music here** (owner decision, 2026-12-21): swipe to a speaker,

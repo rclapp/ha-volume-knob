@@ -82,9 +82,12 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `rotate` | `steps`: clicks, negative to turn down | The dial turns (added up, at most every 200 ms) | Steps every speaker's volume |
 | `press` | | Tap on the album art | Play or pause |
 | `next_track` / `previous_track` | | Tap on the right / left edge | Skip |
-| `long_press` | | Hold 0.6 s (with a click) | Next speaker or group |
+| `move_here` | | Hold 0.6 s (with a click), from 0.12 | Moves the music to the selected speaker, then answers with `show_message` |
+| `long_press` | | Hold, before 0.12 | Next speaker or group |
 | `next_target` / `previous_target` | | Swipe left / right | Next / previous speaker or group |
-| `select_target` | `index`, from 0 | Tap a speaker in the list | That speaker or group |
+| `favorites` | | Swipe up, from 0.12 | Sends the Favorites names with `show_favorites` |
+| `play_favorite` | `index`, from 0 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
+| `select_target` | `index`, from 0 | Tap a speaker in the list, before 0.12 | That speaker or group |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
 After every change, and whenever a watched player changes, the blueprint
@@ -92,6 +95,24 @@ calls the knob's `esphome.<name>_show_status` action with the selected
 speaker's name and position, the whole speaker list, its volume (0–100,
 the average for a group, or -1), whether it's playing, and the title,
 artist and album art path.
+
+From 0.12 the knob also has `show_favorites` (`names`, as `a|b|c`) and
+`show_message` (`message`, shown for 2.5 s). A hold that gets no
+`show_message` within 6 s says "No answer. Update the blueprint", and
+Favorites with no answer in 5 s says "Couldn't load favorites".
+
+**Moving the music** (`move_here`): if Spotify plays somewhere else and
+lists the selected speaker as a device (matched by name, without case),
+Spotify moves there. Other music on a speaker that can group (a WiiM) is
+joined with the selected speaker, so it plays on both. Otherwise the knob
+says why: "Already playing here", "X isn't in Spotify", "Can't move this
+music" or "Nothing playing".
+
+**Favorites** (`play_favorite`): a Spotify link moves Spotify to the
+selected speaker first, waits up to 5 s for it to arrive, then plays; a
+script runs with `speaker` and `speakers`; other media plays on the
+speaker. The list is your own favorites, then up to 20 in all with your
+Spotify playlists, names shortened to fit.
 
 ## Volume
 
@@ -185,8 +206,8 @@ sequenceDiagram
 
 | Screen | Shows | Gestures |
 | --- | --- | --- |
-| Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a speaker icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a play symbol (a tap plays). Pausing pulses a pause symbol twice before the play symbol settles; playing pulses the play symbol once as the overlay clears. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
-| Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
+| Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a list icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a play symbol (a tap plays). Pausing pulses a pause symbol twice before the play symbol settles; playing pulses the play symbol once as the overlay clears. | All of the events above. Swipe down from the top for settings, swipe up for Favorites. |
+| Favorites | Your favorites and Spotify playlists, with "Plays on" and the selected speaker. | Turn or drag to choose, tap to play; swipe down from the title, or with the first row showing, to go back. |
 | Settings | Brightness, Vibration, Display, Power saver, Accent color, About. | Tap Power saver to flip it; tap Brightness and turn; tap Vibration, Display, Accent color or About to open them; swipe up to go back. |
 | Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |
 | Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
@@ -274,7 +295,7 @@ Known limits, roughly in order of how much you'd notice them:
 - **Album art must be JPEG,** as Spotify's is. Other formats show the
   placeholder.
 - **Text is Latin-only:** titles in other scripts show missing characters.
-- **Up to 8 position dots;** more speakers still work, in the list.
+- **Up to 8 position dots;** more speakers still work by swiping.
 - **The dial doesn't press;** presses come from the touch screen.
 - **Turns while Home Assistant is disconnected are dropped,** on purpose,
   with a "Not connected" message.
@@ -290,7 +311,8 @@ Known limits, roughly in order of how much you'd notice them:
 
 | Problem | Try |
 | --- | --- |
-| "No speakers yet" in the list | Set **Knob ESPHome name** in the automation, and check the automation's traces. Re-import the blueprint if you just updated it (GitHub can serve the old file for about 5 minutes). |
+| "No answer. Update the blueprint" after a hold, or "Couldn't load favorites" | The blueprint is older than the knob: re-import it (GitHub can serve the old file for about 5 minutes). Check **Knob ESPHome name** is set in the automation, and the automation's traces. |
+| "X isn't in Spotify" | Spotify doesn't list that speaker as a device, or names it differently. Play something on it once from the Spotify app, or rename it to match. |
 | Album art says "Artwork didn't load" | The download timed out (4 s), usually on a weak or crowded Wi-Fi link. The next song tries again. Move the knob closer to an access point, or onto a quieter one. |
 | Album art never shows | Check the art is a JPEG (Spotify's is). If Home Assistant isn't on port 8123, set **Home Assistant URL for album art** in the automation. The knob's logs show the URL it tried. |
 | Knob says "No Wi-Fi. Tap to allow setup" | It lost its network for over a minute. If the router is just restarting, wait; otherwise tap and set it up over Bluetooth ([Changing Wi-Fi](SECURITY.md#changing-wi-fi)). |

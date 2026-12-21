@@ -299,12 +299,68 @@ message. The release notes and README say Hold has a new job.
 already there, old `long_press`). On the knob: move Spotify from a WiiM to
 an Echo, to an Alexa group and back, with the owner there to hear it.
 
-**Later:** favourites on the knob (a list of playlists and stations, turn
-to pick, tap to play) through Music Assistant's library; the main reason to
-install it. Hold on a speaker in the list to *add* it to what's playing
-(WiiM join, or a Spotify group where the Alexa app has one); an optional
-"Spotify names" input if a speaker's Spotify name differs from Home
-Assistant's.
+**Later:** an optional "Spotify names" input if a speaker's Spotify name
+differs from Home Assistant's.
+
+### Stage 5b: Favorites (owner design, 2026-12-21)
+
+**Gestures, new map:**
+
+| Gesture | Now | After |
+|---|---|---|
+| Swipe left / right | Next / previous speaker | Same: pick the place |
+| Hold | Move the music here (0.12) | Same: swipe to a speaker, hold, the music moves there |
+| Swipe up | Speaker list | **Favorites** |
+| Swipe down | Settings | Same |
+| Tap / edge taps | Play or pause / skip | Same |
+
+The speaker list goes away: swiping sideways picks the speaker, and the
+name at the top shows which one. With many speakers it may come back as a
+row in Favorites ("All speakers ›"); decide after living with it.
+
+**The Favorites page:**
+- A list like the speaker list, with a line at the top: "Plays on Living
+  Room" (the selected speaker).
+- Turn the dial **or** drag with a finger to scroll; both work, and the
+  highlighted row follows either. Tap a row to play it.
+- It plays on the selected speaker, with no extra question. To put it
+  somewhere else, swipe to that speaker first, or play it here and hold
+  on the other speaker to move it. (Asking "which speaker?" after each pick
+  was considered; it adds a step every time, so it isn't the default.)
+- Swipe down to go back; it closes by itself after 15 s like the other
+  menus.
+- Later, if wanted: a second section with the current queue or recent
+  tracks.
+
+**Where favourites come from** (blueprint input "Favorites from"):
+1. **Spotify playlists:** read from Spotify (`media_player.browse_media`
+   on the Spotify player, the user's playlists, first 10 to 20). Spotify
+   only answers while it's been active, so keep the last list in a helper
+   and say "Open Spotify once to load favourites" if there is none.
+   Playing: select the speaker as Spotify's source, then `play_media` with
+   the playlist's URI on the Spotify player.
+2. **My own list:** names with either a Spotify link or a Home Assistant
+   script. Scripts cover anything else: a radio station, a WiiM preset
+   through the owner's own command, a scene. This is also how testers
+   without Spotify use it.
+3. (With Music Assistant, see Stage 5: its favourites, played with
+   `music_assistant.play_media`.)
+
+WiiM presets aren't offered directly: the owner's Home Assistant has no
+preset action or entity for the WiiMs, and reaching them needs commands
+sent to each speaker's address, which is too fiddly for testers.
+
+**Knob and blueprint protocol:** swipe up sends `favorites`; the blueprint
+answers with the names (a new API action like `set_targets`, max about 20,
+names shortened to fit); a tap sends `play_favorite` with the index. The
+knob shows "Loading..." until the names arrive and "No favourites set up"
+if the list is empty.
+
+**Tests:** blueprint tests for each source (Spotify list, cached list,
+empty, own list with a link, own list with a script, speaker not in
+Spotify). Native tests for the list scrolling with the dial and the
+finger. On the knob: play a playlist on an Echo, on a group, on Living
+Room, then hold on another speaker to move it.
 - **A knob per zone** (owner request): one knob for upstairs, one for
   downstairs, each cycling only through its own speakers. The blueprint
   already allows this: each automation is tied to one knob (the event's

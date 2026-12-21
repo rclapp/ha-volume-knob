@@ -157,7 +157,7 @@ blueprint:
         it's connected to, on port 8123. Set this only if album art doesn't
         show, for example when Home Assistant uses another port. Use an
         address the knob can reach on your network, like
-        `http://192.168.1.50:8123`.
+        `http://192.168.1.20:8123`.
       default: ""
       selector:
         text: {}

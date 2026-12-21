@@ -220,11 +220,40 @@ actions:
           {% endif %}
         {% endfor %}
         {% set on = ns.c | select('is_state', 'playing') | list %}
+        {#- Following a group: it plays only when the group itself plays or
+            every member does, so music on one member (Living Room) isn't
+            shown for a group it belongs to. Members that are unavailable
+            don't count. -#}
+        {% set gm = state_attr(sp, 'speaker_group_members') %}
+        {% set group = source == 'follow' and gm is list and gm | count > 0 %}
+        {% if group %}
+          {% set g = namespace(n=0, on=0, held=0) %}
+          {% for p in gm %}
+            {% set o = overrides.get(p, p) if overrides is mapping else p %}
+            {% set live = [p, o] | reject('is_state', ['unavailable', 'unknown'])
+                          | list %}
+            {% if live %}
+              {% set g.n = g.n + 1 %}
+              {% if live | select('is_state', 'playing') | list %}
+                {% set g.on = g.on + 1 %}
+              {% endif %}
+              {% if live | select('is_state', ['playing', 'paused']) | list %}
+                {% set g.held = g.held + 1 %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+          {% set whole = is_state(sp, 'playing') or (g.n > 0 and g.on == g.n) %}
+          {% set held = is_state(sp, 'paused') or (g.n > 0 and g.held == g.n) %}
+          {% set on = (([sp] + on) | select('is_state', 'playing') | list)
+                      if whole else [] %}
+          {% set ns.paused = ns.paused if held else [] %}
+        {% endif %}
         {#- Follow falls back to the playback player only when it plays on
             the selected speaker: Spotify names its device in `source`. A
-            player without a source (not Spotify) still falls back. -#}
+            player without a source (not Spotify) still falls back. For a
+            group, Spotify must name the group itself. -#}
         {% set dev = state_attr(playback, 'source') %}
-        {% set names = ns.c | map('state_attr', 'friendly_name')
+        {% set names = ([sp] if group else ns.c) | map('state_attr', 'friendly_name')
                        | select('string') | map('lower') | list %}
         {% set on_sp = dev is not string or dev | lower in names %}
         {% if source not in ['follow', 'auto'] %}{{ playback }}

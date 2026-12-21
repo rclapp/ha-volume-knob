@@ -583,3 +583,35 @@ async def test_follow_uses_spotify_playing_on_selected_speaker(hass, calls):
     hass.states.async_set(HELPER, "media_player.kitchen")
     await hass.async_block_till_done()
     assert calls["status"][-1].data["title"] == "Song"
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_group_with_one_member_playing_shows_idle(hass, calls):
+    """Music on one member (through its override) isn't shown for the group."""
+    hass.states.async_set("media_player.spotify", "playing", {"media_title": "Song", "source": "Porch"})
+    hass.states.async_set("media_player.wiim", "playing", {"volume_level": 0.3, "media_title": "Radio"})
+    hass.states.async_set(HELPER, GROUP)
+    await hass.async_block_till_done()
+    status = calls["status"][-1].data
+    assert status["title"] == ""
+    assert status["playing"] is False
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_group_with_every_member_playing_shows_song(hass, calls):
+    """Every available member playing counts as the group playing."""
+    for e in ["media_player.wiim", "media_player.porch", "media_player.no_volume"]:
+        hass.states.async_set(e, "playing", {"volume_level": 0.3, "media_title": "Radio"})
+    hass.states.async_set(HELPER, GROUP)
+    await hass.async_block_till_done()
+    status = calls["status"][-1].data
+    assert status["title"] == "Radio"
+    assert status["playing"] is True
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_group_uses_spotify_playing_on_the_group(hass, calls):
+    hass.states.async_set("media_player.spotify", "playing", {"media_title": "Song", "source": "Outdoors"})
+    hass.states.async_set(HELPER, GROUP)
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["title"] == "Song"

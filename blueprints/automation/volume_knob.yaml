@@ -372,9 +372,11 @@ actions:
                   entity_id: "{{ playback }}"
           # Wait for the speakers to report the new volume, so the status
           # sent next, and the next turn, use it rather than a stale one.
+          # Not for Spotify: the update above already brought its answer,
+          # and an Echo may report a rounded level that never matches.
           - if:
               - condition: template
-                value_template: "{{ plan | count > 0 }}"
+                value_template: "{{ plan | count > 0 and turn_players != [playback] }}"
             then:
               - wait_template: >-
                   {% set ns = namespace(done=true) %}
@@ -396,6 +398,17 @@ actions:
             continue_on_error: true
             target:
               entity_id: "{{ player }}"
+          # Spotify reports its state only when polled (every 30 s): ask
+          # now, so the knob's play / pause isn't undone by a stale state.
+          # Only the playback player (Spotify): an Alexa update is slow.
+          - if:
+              - condition: template
+                value_template: "{{ player == playback }}"
+            then:
+              - action: homeassistant.update_entity
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playback }}"
       - alias: "Next track"
         conditions:
           - condition: template
@@ -405,6 +418,17 @@ actions:
             continue_on_error: true
             target:
               entity_id: "{{ player }}"
+          # Spotify reports its state only when polled (every 30 s): ask
+          # now, so the knob's play / pause isn't undone by a stale state.
+          # Only the playback player (Spotify): an Alexa update is slow.
+          - if:
+              - condition: template
+                value_template: "{{ player == playback }}"
+            then:
+              - action: homeassistant.update_entity
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playback }}"
       - alias: "Previous track"
         conditions:
           - condition: template
@@ -414,6 +438,17 @@ actions:
             continue_on_error: true
             target:
               entity_id: "{{ player }}"
+          # Spotify reports its state only when polled (every 30 s): ask
+          # now, so the knob's play / pause isn't undone by a stale state.
+          # Only the playback player (Spotify): an Alexa update is slow.
+          - if:
+              - condition: template
+                value_template: "{{ player == playback }}"
+            then:
+              - action: homeassistant.update_entity
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playback }}"
       - alias: "Pick from the list: choose a speaker or group by position"
         conditions:
           - condition: template

@@ -911,3 +911,43 @@ async def test_spotify_volume_off(hass, calls):
     await hass.async_block_till_done()
     await knob(hass, "rotate", steps=1)
     assert volume_calls(calls) == [(("media_player.office",), 0.27)]
+
+
+async def test_play_pause_and_skips_refresh_spotify(hass, calls):
+    """Spotify is polled every 30 s: after a tap, read it now."""
+    for action in ["press", "next_track", "previous_track"]:
+        calls["update"].clear()
+        await knob(hass, action)
+        assert calls["update"][-1].data["entity_id"] == ["media_player.spotify"]
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_play_pause_on_a_speaker_does_not_refresh_it(hass, calls):
+    """An Alexa update is slow: only the playback player is refreshed."""
+    hass.states.async_set("media_player.spotify", "idle", {})
+    hass.states.async_set("media_player.kitchen", "paused", {"volume_level": 0.3, "media_title": "Radio"})
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "press")
+    assert calls["play_pause"][-1].data["entity_id"] == ["media_player.kitchen"]
+    assert calls["update"] == []
+
+
+async def test_spotify_turn_does_not_wait_for_an_exact_level(hass, calls):
+    """An Echo may report a rounded level: the turn must not hang on it."""
+    import time
+
+    spotify_on_office(hass)
+    hass.services.async_remove("media_player", "volume_set")
+    rounded = []
+
+    async def volume_set(call):
+        rounded.append(call)
+        old = hass.states.get("media_player.spotify")
+        hass.states.async_set("media_player.spotify", old.state, {**old.attributes, "volume_level": 0.4})
+
+    hass.services.async_register("media_player", "volume_set", volume_set)
+    await hass.async_block_till_done()
+    start = time.monotonic()
+    await knob(hass, "rotate", steps=1, turn_base=40, turn_total=1)
+    assert rounded and time.monotonic() - start < 1.0

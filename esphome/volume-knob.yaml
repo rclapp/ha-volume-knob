@@ -117,7 +117,7 @@ api:
             id(target_names_g) = target_names;
             id(target_name_g) = target_name;
             // Another speaker: the turn in progress belonged to the old one.
-            if (other_speaker) id(turn_base) = -1;
+            if (other_speaker) { id(turn_base) = -1; id(tap_expect_ms) = 0; }
             id(turn_unconfirmed) = false;
             id(sent_steps) = 0;
             if (volume != id(volume_g) && id(volume_g) >= 0 && volume >= 0)
@@ -145,7 +145,20 @@ api:
             // A change between playing and paused is animated (state_pulse);
             // otherwise the overlay just follows the state.
             bool paused = !playing && !title.empty();
-            if (was_playing && paused) {
+            // Already animated by the tap that asked for this state.
+            bool waiting = id(tap_expect_ms) != 0;
+            bool expected = waiting && id(tap_expect_playing) == playing;
+            if (expected) id(tap_expect_ms) = 0;
+            if (waiting && !expected) {
+              // An update from before the tap: keep the tap's look until
+              // Home Assistant confirms, or tap_unconfirmed puts it back.
+            } else if (expected) {
+              if (!id(state_pulse)->is_running()) {
+                lv_label_set_text(id(overlay_icon), "\uF04B");
+                if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+                else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+              }
+            } else if (was_playing && paused) {
               id(state_pulse)->execute(false);
             } else if (!was_playing && playing && id(status_seen)) {
               id(state_pulse)->execute(true);
@@ -429,6 +442,14 @@ globals:
   - id: playing_g
     type: bool
     initial_value: "false"
+  # A tap to play or pause animates at once; Home Assistant confirms a
+  # second or two later. When (0: nothing waiting) and which state.
+  - id: tap_expect_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: tap_expect_playing
+    type: bool
+    initial_value: "false"
   # When the volume number was last shown. It shows while the volume
   # changes, then gives way to the speaker-list hint.
   - id: volume_shown_ms
@@ -560,6 +581,19 @@ script:
   # happened. Pausing: the pause symbol pulses twice, then the play symbol
   # (what a tap does next) stays. Playing: the play symbol pulses once and
   # the overlay goes.
+  # A tap's play or pause that Home Assistant never confirmed: put the
+  # overlay back to the real state.
+  - id: tap_unconfirmed
+    mode: restart
+    then:
+      - delay: 5s
+      - lambda: |-
+          if (id(tap_expect_ms) == 0) return;
+          id(tap_expect_ms) = 0;
+          bool paused = !id(playing_g) && strlen(lv_label_get_text(id(title_label))) > 0;
+          lv_label_set_text(id(overlay_icon), "\uF04B");
+          if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
   - id: state_pulse
     mode: restart
     parameters:
@@ -1186,6 +1220,7 @@ touchscreen:
 
           // Main screen.
           if (across) {
+            id(haptic_play)->execute(true, 1);  // like a hold: speaker changed
             id(send_action)->execute(g == knob::SWIPE_LEFT ? "next_target" : "previous_target");
             return;
           }
@@ -1198,9 +1233,28 @@ touchscreen:
           // Taps on the left and right edges skip tracks; anywhere else
           // plays or pauses.
           switch (knob::main_tap_zone(id(touch_x0), id(touch_y0))) {
-            case knob::ZONE_PREVIOUS: id(send_action)->execute("previous_track"); break;
-            case knob::ZONE_NEXT: id(send_action)->execute("next_track"); break;
-            default: id(send_action)->execute("press"); break;
+            // Taps buzz: a double click for a skip, one click to play or pause.
+            case knob::ZONE_PREVIOUS:
+              id(haptic_play)->execute(true, 10);
+              id(send_action)->execute("previous_track");
+              break;
+            case knob::ZONE_NEXT:
+              id(haptic_play)->execute(true, 10);
+              id(send_action)->execute("next_track");
+              break;
+            default:
+              id(haptic_play)->execute(true, 1);
+              // Animate now rather than when Home Assistant confirms.
+              if (api::global_api_server != nullptr &&
+                  api::global_api_server->is_connected() &&
+                  strlen(lv_label_get_text(id(title_label))) > 0) {
+                id(tap_expect_playing) = !id(playing_g);
+                id(tap_expect_ms) = millis();
+                id(state_pulse)->execute(id(tap_expect_playing));
+                id(tap_unconfirmed)->execute();
+              }
+              id(send_action)->execute("press");
+              break;
           }
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:

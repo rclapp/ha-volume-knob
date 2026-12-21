@@ -157,7 +157,9 @@ blueprint.</p>
 the knob what to put on the screen (speaker name, volume, song, album art).
 The nice part is that supporting a new kind of speaker never means
 reflashing the knob. It also means the blueprint can be tested on Home
-Assistant's own engine, and there are 24 tests that run on every change.</p>
+Assistant's own engine: there are now 61 blueprint tests, plus a few
+thousand checks on the knob's own logic, and they all run on every
+change.</p>
 
 <h2>How it came together</h2>
 <p>I did it in stages so I'd always have something working to play with.</p>
@@ -175,10 +177,15 @@ Assistant's own engine, and there are 24 tests that run on every change.</p>
   Home Assistant, with just plain text on the screen. The WiiM kept up with
   every click, within about 30 ms. The Echos took around five seconds to
   report their new volume.</li>
-  <li><b>The real screen.</b> Last came the part you see in the photos: a
+  <li><b>The real screen.</b> Then came the part you actually look at: a
   volume arc, album art, titles that scroll, a speaker list, settings,
   analog and digital clocks for when it's idle, and a color ring you can
   touch to change the accent color.</li>
+  <li><b>Living with it (0.10 and 0.11).</b> Using it every day turned up
+  the rest: a battery meter and Wi-Fi icon, a Display page (clock face,
+  when the screen turns off, dimming at night), a little wave that moves
+  while music plays, play and pause animations, swipes that work on the
+  clock, and a Vibration page with a switch for each action.</li>
 </ul>
 
 <h3>What I learned along the way</h3>
@@ -202,6 +209,34 @@ Assistant's own engine, and there are 24 tests that run on every change.</p>
   waited for Amazon to confirm a volume change before showing it. I sent
   three fixes upstream: one shows a new volume right away, and the other two
   handle Alexa group members and idle Echos.</li>
+  <li>Even then, an Echo sometimes reports its <em>old</em> volume again a
+  second after a change, and the next turn started from that stale number.
+  Now the knob keeps track of the whole turn itself: where it started and
+  how far you've turned. Home Assistant sets that exact level, so a stale
+  report can't push it around.</li>
+  <li>Spinning the dial fast lost clicks. The firmware only looked at the
+  dial pins once per pass of its main loop, and a screen redraw can hold
+  that loop for 60 to 140 ms. Counting the clicks on a 1 ms timer fixed it.</li>
+  <li>My Wi-Fi was the problem more than once. The main router's 2.4 GHz
+  radio had about 30 devices on it and started turning new ones away, and
+  the knob's signal was weak. Song titles still got through, but a 170 KB
+  album cover would stall for 10 seconds and freeze the knob while it
+  waited. I put a second access point near the knob and moved a handful of
+  gadgets onto it. Now covers load in about 3 seconds and swipes are instant.
+  The knob also gives up on a download after 4 seconds and says "Artwork
+  didn't load" instead of hanging.</li>
+  <li>Don't wait for Home Assistant to animate a tap. The pause animation
+  used to start only after the speaker reported it had paused, a second or
+  two later. Now it starts the moment you tap and catches up with the real
+  state afterwards.</li>
+  <li>A speaker group isn't playing just because one speaker in it is.
+  The knob used to show the living room's song on every group that
+  included the living room. Now a group only shows a song when the whole
+  group is playing.</li>
+  <li>Less vibration is better. Full-strength clicks on every tap felt
+  harsh. We tried a few patterns on the knob itself, and the light tick
+  the dial already used won. Taps and skips use it now, and each action can
+  be switched off.</li>
 </ul>
 
 <h2>Building it with Claude Code</h2>
@@ -210,8 +245,10 @@ blueprint written and tested before the knob even showed up. After it
 arrived, the firmware went from first boot to album art and clocks in one
 long session. I held the knob, tried things and sent it photos of the
 screen. Claude wrote the firmware, the blueprint and the tests, built the
-firmware on my Mac and pushed it to the knob over Wi-Fi. Each new build was
-on the knob in about 20 seconds.</p>
+firmware on my Mac and flashed it to the knob. Each new build was on the
+knob in about 20 seconds. (These days that's over USB only: the knob no
+longer accepts firmware over the network, except releases from this
+project, downloaded over HTTPS.)</p>
 
 <p>A few things I appreciated:</p>
 <ul>
@@ -224,6 +261,12 @@ on the knob in about 20 seconds.</p>
   It tracked that down to the backlight remembering it was "off" while the
   rest of the firmware thought the screen was awake. That was a few-line
   fix.</li>
+  <li>To tune the vibration, it played different patterns on the knob from
+  Home Assistant, a few seconds apart, and I just said which one felt
+  right.</li>
+  <li>When album art stopped loading, it read the knob's logs and showed the
+  download was timing out on a weak Wi-Fi link, rather than a bug in the
+  art code. A separate session then helped me sort out the Wi-Fi.</li>
   <li>Before I shared this, I had it do a code and security review, and it
   found real problems. Knob turns could get dropped while music was
   playing. Worse, anyone on my network, or anyone close enough to the
@@ -285,9 +328,16 @@ Builder.</p>
 Echo, or anything on a WiiM.</p>
 
 <h2>What's next, and how you can help</h2>
-<p>Next up is battery life. I want deep sleep, a setting for how long the
-screen stays on, and brightness that follows the time of day. Maybe a little
-visualizer after that.</p>
+<ul>
+  <li><b>Move the music here.</b> Swipe to a speaker, hold, and whatever's
+  playing moves to it. For Spotify this works on every Echo and Alexa
+  group, as well as the WiiMs. It's built and in testing now as 0.12. Hold
+  will stop changing speaker, since swiping already does that.</li>
+  <li><b>A knob per zone.</b> One knob upstairs and one downstairs, each
+  with its own list of speakers.</li>
+  <li><b>Battery life.</b> Deep sleep when it's left alone, protection when
+  the battery runs low, and real numbers for how long a charge lasts.</li>
+</ul>
 <p>If you have other speakers (Sonos, Cast, Music Assistant) or a different
 knob, I'd really like to hear how it goes. Bug reports, battery numbers and
 pull requests are all welcome.</p>

@@ -389,9 +389,15 @@ actions:
           title: "{{ state_attr(player, 'media_title') or '' }}"
           artist: "{{ state_attr(player, 'media_artist') or '' }}"
           art_path: >-
-            {#- Prefer Home Assistant's local copy: some players (Alexa,
-                WiiM) give a remote HTTPS link the knob can't load. -#}
-            {%- set pic = state_attr(player, 'entity_picture_local')
+            {#- Some players (Alexa, WiiM) give a remote HTTPS link the knob
+                can't load, and Home Assistant's copy of it can be slow. When
+                the playback player plays the same song, use its picture
+                (Spotify's loads fast); otherwise Home Assistant's local copy. -#}
+            {%- set same = player != playback and is_state(playback, 'playing')
+                  and state_attr(playback, 'media_title')
+                  and state_attr(playback, 'media_title') == state_attr(player, 'media_title') -%}
+            {%- set pic = (state_attr(playback, 'entity_picture') if same else none)
+                          or state_attr(player, 'entity_picture_local')
                           or state_attr(player, 'entity_picture') or '' -%}
             {%- set base = (art_base or '') | trim | regex_replace('/+$', '') -%}
             {{ base ~ pic if base and pic.startswith('/') else pic }}

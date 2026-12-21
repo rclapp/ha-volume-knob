@@ -511,3 +511,43 @@ async def test_art_prefers_local_copy_of_remote_picture(hass, calls):
     assert calls["status"][-1].data["art_path"] == (
         "/api/media_player_proxy/media_player.spotify?token=y"
     )
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_art_from_spotify_when_speaker_plays_the_same_song(hass, calls):
+    """An Alexa speaker playing the Spotify song shows Spotify's picture,
+    which loads fast, instead of Home Assistant's slow copy of the remote one."""
+    hass.states.async_set(
+        "media_player.kitchen",
+        "playing",
+        {
+            "volume_level": 0.31,
+            "media_title": "Song",
+            "entity_picture": "https://i.scdn.co/image/abc",
+            "entity_picture_local": "/api/media_player_proxy/media_player.kitchen?token=k",
+        },
+    )
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["art_path"] == (
+        "/api/media_player_proxy/media_player.spotify?token=x"
+    )
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_art_local_copy_when_songs_differ(hass, calls):
+    hass.states.async_set(
+        "media_player.kitchen",
+        "playing",
+        {
+            "volume_level": 0.31,
+            "media_title": "Other song",
+            "entity_picture": "https://i.scdn.co/image/abc",
+            "entity_picture_local": "/api/media_player_proxy/media_player.kitchen?token=k",
+        },
+    )
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["art_path"] == (
+        "/api/media_player_proxy/media_player.kitchen?token=k"
+    )

@@ -251,8 +251,30 @@ What can move, from the owner's setup:
 | A WiiM's own source (radio, line in) | `media_player.join` (WiiM to WiiM only) | Other WiiMs. That adds a speaker rather than moving; true moving needs an `unjoin` of the old one, to be tested. |
 | Amazon Music on an Echo | Nothing reliable in Alexa Media Player | The knob says it can't move this music. |
 
-No Music Assistant here, so `music_assistant.transfer_queue` is left for
-other setups.
+**Music Assistant** (owner decision, 2026-12-21: plan for it, for testers
+who run it; the owner's house stays on Spotify for now):
+
+| Area | Without it | With a Music Assistant player |
+|---|---|---|
+| Move the music | Spotify name matching; WiiM join; nothing for Amazon Music | `music_assistant.transfer_queue` from the playing player to the selected one, any source |
+| Now playing | Rules in `player` (Spotify's device, group members, overrides) | The selected speaker's own Music Assistant player has its queue: use it first |
+| Album art | Full-size covers through Home Assistant's proxy | Possibly smaller pictures from Music Assistant; to check |
+
+- **Detect it, don't configure it:** a speaker counts as Music Assistant
+  when its entity belongs to the `music_assistant` integration
+  (`integration_entities('music_assistant')`). Its own entity, or its
+  volume override, can be the Music Assistant one.
+- **Order in `move_here`:** Music Assistant on both ends first, then
+  Spotify, then WiiM join, then "Can't move this music". The messages stay
+  the same.
+- **Tests** with mocked Music Assistant players: move between two, a
+  Music Assistant player as the target of Spotify (Spotify still wins when
+  it is what plays), and a speaker that isn't Music Assistant.
+- **Echo caveat:** Music Assistant's support for playing to Echos is
+  limited, so in a house of Echos Spotify stays the main path. Check what
+  the current Music Assistant release supports before writing docs.
+- **Needs a tester** with Music Assistant (Sonos or Cast ideally); the
+  owner doesn't run it.
 
 **How it works:**
 1. The knob sends `move_here` on a hold (0.12). Old knobs still send
@@ -277,7 +299,9 @@ message. The release notes and README say Hold has a new job.
 already there, old `long_press`). On the knob: move Spotify from a WiiM to
 an Echo, to an Alexa group and back, with the owner there to hear it.
 
-**Later:** hold on a speaker in the list to *add* it to what's playing
+**Later:** favourites on the knob (a list of playlists and stations, turn
+to pick, tap to play) through Music Assistant's library; the main reason to
+install it. Hold on a speaker in the list to *add* it to what's playing
 (WiiM join, or a Spotify group where the Alexa app has one); an optional
 "Spotify names" input if a speaker's Spotify name differs from Home
 Assistant's.

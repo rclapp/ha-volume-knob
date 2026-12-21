@@ -24,10 +24,11 @@ flowchart LR
 - **Turn** to step the volume. For a speaker group, every speaker steps by
   the same amount, so the balance between them is kept.
 - **Tap** the album art to play or pause; tap the left or right edge to
-  skip.
-- **Hold** to move to the next speaker or group (with a buzz), **swipe**
+  skip. Each gives a light tick (two for a skip).
+- **Hold** to move to the next speaker or group (with a click), **swipe**
   left or right to step through them, or **swipe up** for the full list.
-- **Swipe down** for settings: brightness, click on turn, display (clock
+- **Swipe down** for settings: brightness, vibration (on or off for the
+  dial, play / pause, skips, swipes and hold), display (clock
   face, when the screen turns off, dim at night), Wi-Fi saver, accent color
   (a touch color ring), and About.
 - **Battery** shows at the top of the screen, and in Home Assistant.

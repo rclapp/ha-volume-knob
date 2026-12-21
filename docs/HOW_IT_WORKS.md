@@ -82,7 +82,7 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `rotate` | `steps`: clicks, negative to turn down | The dial turns (added up, at most every 200 ms) | Steps every speaker's volume |
 | `press` | | Tap on the album art | Play or pause |
 | `next_track` / `previous_track` | | Tap on the right / left edge | Skip |
-| `long_press` | | Hold 0.6 s (with a buzz) | Next speaker or group |
+| `long_press` | | Hold 0.6 s (with a click) | Next speaker or group |
 | `next_target` / `previous_target` | | Swipe left / right | Next / previous speaker or group |
 | `select_target` | `index`, from 0 | Tap a speaker in the list | That speaker or group |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
@@ -192,7 +192,12 @@ below the horizon (`sun.sun`, elevation under -3 degrees). It doesn't
 change the brightness setting, so the screen is back to normal in the
 morning. Without the sun integration it does nothing.
 
-**Settings are kept across restarts:** brightness, click on turn, clock
+**Vibration** (Settings → Vibration) has a switch for each action: Dial (a
+light tick per detent), Play / pause (a tick), Skip track (two ticks),
+Swipe (a tick; off to start with) and Hold (a sharp click). Turning one on
+plays how it feels.
+
+**Settings are kept across restarts:** brightness, vibration, clock
 face, screen-off time, dim at night, Wi-Fi saver and accent color.
 
 ## The firmware, inside
@@ -271,6 +276,7 @@ Known limits, roughly in order of how much you'd notice them:
 | Problem | Try |
 | --- | --- |
 | "No speakers yet" in the list | Set **Knob ESPHome name** in the automation, and check the automation's traces. Re-import the blueprint if you just updated it (GitHub can serve the old file for about 5 minutes). |
+| Album art says "Artwork didn't load" | The download timed out (4 s), usually on a weak or crowded Wi-Fi link. The next song tries again. Move the knob closer to an access point, or onto a quieter one. |
 | Album art never shows | Check the art is a JPEG (Spotify's is). If Home Assistant isn't on port 8123, set **Home Assistant URL for album art** in the automation. The knob's logs show the URL it tried. |
 | Knob says "No Wi-Fi. Tap to allow setup" | It lost its network for over a minute. If the router is just restarting, wait; otherwise tap and set it up over Bluetooth ([Changing Wi-Fi](SECURITY.md#changing-wi-fi)). |
 | No firmware update offered | The knob checks every 6 hours; restart it to check now. Knobs on the extra secure setup never get GitHub updates, by design. |

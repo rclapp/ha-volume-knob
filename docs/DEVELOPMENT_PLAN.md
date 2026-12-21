@@ -225,7 +225,15 @@ turn lost detents, because the dial pins were polled once per main loop and
 screen redraws hold it 60-140 ms; they're now counted in an interrupt
 (`knob_dial.h`). A standing-wave animation under the art while music plays
 (`knob::wave_height`), and pausing or playing animated on the art (a pulsing pause symbol, then
-the play symbol a tap would use).
+the play symbol a tap would use). Tested on the owner's knob, which added:
+taps animate at once rather than after Home Assistant reports the change;
+Settings → Vibration, a switch per action (dial, play / pause, skip, swipe,
+hold), with taps on the dial's light tick after stronger clicks felt too
+harsh; "Artwork didn't load" under the music note when a download fails;
+swipes on the idle clock; a 4 s request timeout (an art download on a weak
+link froze the knob for 10 s); exact turn levels for slow speakers (Echo).
+Blueprint at the same time: a followed group shows a song only when the
+whole group plays, and Spotify only when it plays on the selected speaker.
 Still open: deep sleep on battery, low-battery protection,
 EQ.
 

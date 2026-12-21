@@ -33,7 +33,7 @@
 # ha_url is where the knob fetches album art from. Left empty, the knob
 # uses the address of the Home Assistant connected to it, on port 8123. Set
 # it only if Home Assistant uses another port or needs another address, for
-# example: esphome -s ha_url http://192.168.1.50:8123 compile volume-knob.yaml
+# example: esphome -s ha_url http://192.168.1.20:8123 compile volume-knob.yaml
 # (The blueprint can also send full picture URLs; see its "Home Assistant
 # URL" option.)
 

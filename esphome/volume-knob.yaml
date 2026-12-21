@@ -8,7 +8,9 @@
 # Main screen:
 #   turn the dial          rotate (volume)
 #   tap the album art      press (play or pause)
-#   hold for 0.6 s         long_press (next speaker or group), with a buzz
+#   hold for 0.6 s         move_here (move the music to this speaker),
+#                          with a click; the blueprint answers with
+#                          show_message
 #   swipe left / right     next_target / previous_target
 #   tap the left edge      previous_track
 #   tap the right edge     next_track
@@ -53,7 +55,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.11.0"
+    version: "0.12.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -201,6 +203,15 @@ api:
                     - online_image.set_url:
                         id: album_art
                         url: !lambda 'return knob_art_url(art_path, "${ha_url}");'
+    # A short message from the blueprint, such as the result of a hold
+    # ("Moved to Kitchen"), as esphome.volume_knob_show_message.
+    - action: show_message
+      variables:
+        message: string
+      then:
+        - script.execute:
+            id: show_toast
+            text: !lambda "return message;"
     # For tuning the vibration motor from Home Assistant:
     # esphome.volume_knob_haptic_test.
     - action: haptic_test
@@ -529,9 +540,12 @@ script:
       text: string
     then:
       - lambda: |-
+          // Long messages wrap onto two lines rather than run off the round
+          // screen.
+          lv_obj_set_width(id(toast_label), text.size() > 28 ? 250 : LV_SIZE_CONTENT);
           lv_label_set_text(id(toast_label), text.c_str());
           lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
-      - delay: 1500ms
+      - delay: 2500ms
       - lambda: "lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);"
   # DRV2605: set up the motor mode, then play one library effect.
   # LRA open loop gives a clear buzz on this knob's motor (used for a
@@ -1412,7 +1426,8 @@ interval:
                       id: show_toast
                       text: "Not connected"
   # Long press: held 0.6 s without moving more than 40 px, on the main
-  # screen. Shows "Hold..." from 0.25 s so it is clear the hold counts.
+  # screen. Shows "Hold to move here" from 0.25 s so it is clear the hold
+  # counts; at 0.6 s it asks Home Assistant to move the music here.
   - interval: 50ms
     then:
       - lambda: |-
@@ -1422,15 +1437,16 @@ interval:
                              id(touch_y) - id(touch_y0)) != knob::TAP) return;
           uint32_t held = millis() - id(touch_start_ms);
           if (held >= 250 && held < 600) {
-            lv_label_set_text(id(toast_label), "Hold...");
+            lv_obj_set_width(id(toast_label), LV_SIZE_CONTENT);
+            lv_label_set_text(id(toast_label), "Hold to move here");
             lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
             return;
           }
           if (held < 600) return;
           id(long_fired) = true;
-          lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
           id(vibe_feel)->execute(knob::VIBE_HOLD);
-          id(send_action)->execute("long_press");
+          id(show_toast)->execute("Moving music...");
+          id(send_action)->execute("move_here");
   # Menus close, and the screen turns off, when nothing is touched.
   - interval: 1s
     then:
@@ -1838,6 +1854,7 @@ lvgl:
             y: 50
             text_color: 0xFFFFFF
             text_font: inter_14
+            text_align: CENTER
             bg_color: 0x262626
             bg_opa: COVER
             radius: 14

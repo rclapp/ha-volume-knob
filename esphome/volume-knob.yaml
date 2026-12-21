@@ -536,8 +536,9 @@ script:
   # DRV2605: set up the motor mode, then play one library effect.
   # LRA open loop gives a clear buzz on this knob's motor (used for a
   # completed hold); ERM gives a lighter click (used for dial clicks).
-  # Effects: 1 strong click, 2 the same at 60%, 3 at 30%, 10 double click,
-  # 14 strong buzz.
+  # Effects: 1 strong click, 2 the same at 60%, 3 at 30%, 6 sharp click at
+  # 30%, 10 double click, 14 strong buzz. On this knob ERM effect 1 is the
+  # light tick used for the dial and taps.
   - id: haptic_play
     mode: restart
     parameters:
@@ -758,9 +759,9 @@ script:
           if (!knob::vibe_on(id(vibe_mask), action)) return;
           switch (action) {
             case knob::VIBE_DIAL: id(haptic_play)->execute(false, 1, false); break;  // light tick
-            case knob::VIBE_SKIP: id(haptic_play)->execute(true, 3, true); break;    // two soft clicks
-            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 2, false); break;   // click, 60%
-            default: id(haptic_play)->execute(true, 3, false); break;                // soft click, 30%
+            case knob::VIBE_SKIP: id(haptic_play)->execute(false, 1, true); break;   // two ticks
+            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 6, false); break;   // sharp click, 30%
+            default: id(haptic_play)->execute(false, 1, false); break;               // tick, as the dial
           }
   # Change one Display row: the clock face flips, the screen-off time steps
   # through its choices, dim at night flips.

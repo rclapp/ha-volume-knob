@@ -174,7 +174,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a speaker icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a play symbol (a tap plays). Pausing pulses a pause symbol twice before the play symbol settles; playing pulses the play symbol once as the overlay clears. | All of the events above. Swipe down from the top for settings, swipe up for the list. |
 | Speaker list | Every speaker and group. | Turn to choose, tap to pick, swipe down to go back. |
-| Settings | Brightness, Click on turn, Display, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Display, Accent color or About to open them; swipe up to go back. |
+| Settings | Brightness, Vibrate on turn, Display, Wi-Fi saver, Accent color, About. | Tap a switch row to flip it; tap Brightness and turn; tap Display, Accent color or About to open them; swipe up to go back. |
 | Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |
 | Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
 | About | Network, signal, IP address, battery, firmware, uptime, credits. | Tap or swipe up to go back. |

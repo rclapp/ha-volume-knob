@@ -1868,7 +1868,7 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Click on turn"
+                  text: "Vibrate on turn"
               - switch:
                   id: click_switch
                   align: RIGHT_MID

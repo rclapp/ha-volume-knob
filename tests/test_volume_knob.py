@@ -65,6 +65,9 @@ async def calls(hass, request):
             "next": ("media_player", "media_next_track"),
             "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
+            "message": ("esphome", "volume_knob_show_message"),
+            "select_source": ("media_player", "select_source"),
+            "join": ("media_player", "join"),
         }.items()
     }
     mocks["volume"] = speaker_volume_set(hass)
@@ -615,3 +618,95 @@ async def test_follow_group_uses_spotify_playing_on_the_group(hass, calls):
     hass.states.async_set(HELPER, GROUP)
     await hass.async_block_till_done()
     assert calls["status"][-1].data["title"] == "Song"
+
+
+# ---- Hold: move the music here (knob 0.12) -------------------------------
+
+SPOTIFY_DEVICES = ["Office", "Outdoors", "Living Room"]
+JOIN = 524288
+
+
+def spotify(hass, state="playing", source="Living Room", devices=SPOTIFY_DEVICES):
+    hass.states.async_set(
+        "media_player.spotify",
+        state,
+        {"media_title": "Song", "source": source, "source_list": devices},
+    )
+
+
+async def move_to(hass, calls, target):
+    hass.states.async_set(HELPER, target)
+    await hass.async_block_till_done()
+    calls["message"].clear()
+    await knob(hass, "move_here")
+    return [c.data["message"] for c in calls["message"]]
+
+
+async def test_move_spotify_to_selected_speaker(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "office"})
+    spotify(hass)
+    assert await move_to(hass, calls, "media_player.office") == ["Moved to office"]
+    call = calls["select_source"][-1].data
+    assert call["entity_id"] == ["media_player.spotify"]
+    assert call["source"] == "Office"  # Spotify's own spelling
+
+
+async def test_move_spotify_to_a_group_by_its_name(hass, calls):
+    hass.states.async_set(GROUP, "idle", {**hass.states.get(GROUP).attributes})
+    spotify(hass)
+    assert await move_to(hass, calls, GROUP) == ["Moved to Outdoors"]
+    assert calls["select_source"][-1].data["source"] == "Outdoors"
+
+
+async def test_move_spotify_already_here(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "Office"})
+    spotify(hass, source="office")
+    assert await move_to(hass, calls, "media_player.office") == ["Already playing here"]
+    assert calls["select_source"] == []
+
+
+async def test_move_spotify_to_speaker_it_cannot_see(hass, calls):
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+    spotify(hass)
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Kitchen isn't in Spotify"]
+    assert calls["select_source"] == []
+
+
+async def test_move_nothing_playing(hass, calls):
+    spotify(hass, state="paused")
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Nothing playing"]
+    assert calls["select_source"] == [] and calls["join"] == []
+
+
+async def test_move_wiim_music_joins_the_selected_wiim(hass, calls):
+    """Not Spotify: two speakers that can group are joined."""
+    spotify(hass, state="idle")
+    hass.states.async_set("media_player.office", "playing", {"volume_level": 0.5, "supported_features": JOIN, "media_title": "Radio"})
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "supported_features": JOIN, "friendly_name": "Kitchen"})
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Now also on Kitchen"]
+    call = calls["join"][-1].data
+    assert call["entity_id"] == ["media_player.office"]
+    assert call["group_members"] == ["media_player.kitchen"]
+
+
+async def test_move_music_that_cannot_group(hass, calls):
+    spotify(hass, state="idle")
+    hass.states.async_set("media_player.office", "playing", {"volume_level": 0.5, "media_title": "Amazon"})
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Can't move this music"]
+    assert calls["join"] == []
+
+
+async def test_move_non_spotify_already_here(hass, calls):
+    spotify(hass, state="idle")
+    hass.states.async_set("media_player.kitchen", "playing", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Already playing here"]
+
+
+async def test_old_knob_long_press_still_changes_speaker(hass, calls):
+    hass.states.async_set(HELPER, TARGETS[0])
+    await hass.async_block_till_done()
+    await knob(hass, "long_press")
+    assert hass.states.get(HELPER).state == TARGETS[1]
+    assert calls["select_source"] == []

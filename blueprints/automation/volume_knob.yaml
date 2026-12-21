@@ -369,6 +369,92 @@ actions:
               entity_id: "{{ helper }}"
             data:
               value: "{{ targets[trigger.event.data.index | int] }}"
+      - alias: "Hold (knob 0.12+): move the music to the selected speaker"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'move_here' }}"
+        sequence:
+          - variables:
+              dest_name: "{{ state_attr(target, 'friendly_name') or target }}"
+              # Spotify Connect device names, matched without case.
+              spotify_device: >-
+                {% set ns = namespace(out='') %}
+                {% for d in state_attr(playback, 'source_list') or [] %}
+                  {% if d is string and d | lower == dest_name | lower %}
+                    {% set ns.out = d %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.out }}
+              spotify_on: "{{ is_state(playback, 'playing') }}"
+              spotify_here: >-
+                {% set dev = state_attr(playback, 'source') %}
+                {{ dev is string and dev | lower == dest_name | lower }}
+              # Not Spotify: the first other speaker in the list that plays.
+              moving_from: >-
+                {% set ns = namespace(out='') %}
+                {% for t in targets if t != target %}
+                  {% set m = state_attr(t, 'speaker_group_members') %}
+                  {% for p in (m if m is list and m | count > 0 else [t]) %}
+                    {% set e = overrides.get(p, p) if overrides is mapping else p %}
+                    {% if not ns.out and e not in volume_players
+                          and is_state(e, 'playing') %}
+                      {% set ns.out = e %}
+                    {% endif %}
+                  {% endfor %}
+                {% endfor %}
+                {{ ns.out }}
+              here_playing: >-
+                {{ volume_players | select('is_state', 'playing') | list
+                   | count > 0 }}
+              can_join: >-
+                {% set join = 524288 %}
+                {% set ends = ([moving_from] if moving_from else [])
+                              + volume_players %}
+                {{ moving_from != '' and ends | map('state_attr',
+                   'supported_features') | map('int', 0)
+                   | map('bitwise_and', join) | select('==', join) | list
+                   | count == ends | count }}
+              move: >-
+                {% if spotify_on and spotify_here %}already
+                {% elif spotify_on and spotify_device %}spotify
+                {% elif spotify_on %}not_in_spotify
+                {% elif here_playing %}already
+                {% elif can_join %}join
+                {% elif moving_from %}cannot
+                {% else %}nothing{% endif %}
+              message: >-
+                {{ {'already': 'Already playing here',
+                    'spotify': 'Moved to ' ~ dest_name,
+                    'not_in_spotify': dest_name ~ " isn't in Spotify",
+                    'join': 'Now also on ' ~ dest_name,
+                    'cannot': "Can't move this music",
+                    'nothing': 'Nothing playing'}[move | trim] }}
+          - choose:
+              - conditions: "{{ move | trim == 'spotify' }}"
+                sequence:
+                  - action: media_player.select_source
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ playback }}"
+                    data:
+                      source: "{{ spotify_device }}"
+              - conditions: "{{ move | trim == 'join' }}"
+                sequence:
+                  - action: media_player.join
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ moving_from }}"
+                    data:
+                      group_members: "{{ volume_players }}"
+          - if:
+              - condition: template
+                value_template: "{{ node | string | length > 0 }}"
+            then:
+              - action: "esphome.{{ node }}_show_message"
+                continue_on_error: true
+                data:
+                  message: "{{ message }}"
+      # long_press: knobs before 0.12, where a hold changed speaker.
       - alias: "Long press or swipe: choose another speaker or group"
         conditions:
           - condition: template

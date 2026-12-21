@@ -261,6 +261,16 @@ change.</p>
   Now the knob keeps track of the whole turn itself: where it started and
   how far you've turned. Home Assistant sets that exact level, so a stale
   report can't push it around.</li>
+  <li>Echos have 30 volume levels. I pressed volume up on a Dot and on the
+  Studio a few times while Claude read the level: 23, 27, 30, 33%. That's
+  1/30 per press, and my 2% clicks kept landing between them, so some did
+  nothing and others jumped. Now one click is one Echo level, and since
+  the dial happens to have 30 clicks per turn, a full turn goes from silent
+  to full.</li>
+  <li>Echo volume goes through Amazon's servers, so you hear it a second or
+  two late. The Spotify app on my phone is quicker because it goes through
+  Spotify. So when Spotify plays on an Echo, the knob turns Spotify's volume
+  too.</li>
   <li>Spinning the dial fast lost clicks. The firmware only looked at the
   dial pins once per pass of its main loop, and a screen redraw can hold
   that loop for 60 to 140 ms. Counting the clicks on a 1 ms timer fixed it.</li>

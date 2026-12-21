@@ -416,6 +416,18 @@ it in the published guide.
   turn only after the last is confirmed, adding up detents meanwhile.
 - **Show the volume the speakers report,** not a guess. The screen's volume
   comes from Home Assistant after each change.
+- **Echos have 30 volume levels** (owner test, 2026-12-21). Pressing
+  volume up on an Echo Dot read 23, 27, 30, 33% in Home Assistant, and on
+  an Echo Studio 27, 30, 33%: steps of 1/30. 2% clicks fell between them,
+  so the blueprint now moves an Alexa speaker one level per click, snapped.
+  The knob's 30 detents per turn match: a full turn is 0 to 100%. Echos in
+  a pair or group report the same level after a press.
+- **Echo volume through Spotify** when Spotify plays on the Echo, like the
+  Spotify app: Alexa's route goes through Amazon (1 to 2 s). A first try
+  felt slow; causes found and fixed: the blueprint waited 2 s for an exact
+  level the Echo never reports (it rounds), holding up later turns and
+  taps, and Spotify's 30 s polling undid a pause on the knob. Now it reads
+  Spotify right after a change or a tap. To test again with the owner.
 
 ### Touch and encoder
 

@@ -109,6 +109,19 @@ artist and album art path.
 - **Volume overrides** let a speaker's volume go through another entity:
   for example a WiiM's Alexa entity through its WiiM entity, which responds
   in about 30 ms rather than seconds.
+- **Echos move in their own levels.** An Echo has 30 volume levels, one
+  per press of its button (about 3.33%). On an Echo or Alexa group each
+  click is one level, snapped to them; other speakers use Volume per click
+  (2%). An Alexa speaker is one from Alexa Media Player (it has a
+  `last_called` attribute).
+- **Spotify's volume when Spotify plays here.** If the Now playing player
+  is Spotify and it plays on the selected speaker, a turn sets Spotify's
+  volume, as the Spotify app does. On an Echo that's quicker than Alexa's
+  route through Amazon. The blueprint then reads Spotify again at once
+  rather than waiting for an exact level, which an Echo may report rounded.
+- **Spotify is read again after a tap.** Home Assistant polls Spotify every
+  30 s, so after play / pause or a skip the blueprint asks for its state
+  at once; otherwise the knob's pause could be undone by a stale "playing".
 - **The screen shows the volume Home Assistant reports,** not a guess.
 
 ## Now playing
@@ -254,8 +267,10 @@ Known limits, roughly in order of how much you'd notice them:
 - **Battery life isn't measured yet,** and there's no deep sleep: the screen
   turns off after 2 minutes but Wi-Fi stays on. Expect to charge it often,
   or keep it on USB. The battery level is an estimate from the voltage.
-- **Echo volume shows about 5 s late,** and an Alexa group is one speaker,
-  until the Alexa Media Player changes above are released.
+- **Echo volume is heard 1 to 2 s late:** Alexa Media Player sends it
+  through Amazon. It's quicker when Spotify plays on the Echo. Without the
+  Alexa Media Player changes above, the volume also shows about 5 s late
+  and an Alexa group is one speaker.
 - **Album art must be JPEG,** as Spotify's is. Other formats show the
   placeholder.
 - **Text is Latin-only:** titles in other scripts show missing characters.

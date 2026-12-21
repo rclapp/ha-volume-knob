@@ -127,7 +127,8 @@ Open **Rotary volume knob** and choose:
 | Current target helper | The Text helper from step 3. |
 | Now playing player | The player whose song is shown, for example your Spotify player. |
 | Now playing source | **Always the player above** (default); **Follow the selected speaker**; or **Whatever is playing**, which picks up Amazon Music on an Echo or any source on a WiiM with no other setup. |
-| Volume per click | 2% by default. |
+| Volume per click | 2% by default. Echos always move one of their 30 levels per click, like a press of their own volume button (see [Echo volume](#echo-volume)). |
+| Spotify volume | On by default. When Spotify is playing on the selected speaker, the knob turns Spotify's volume, as the Spotify app does: quicker on an Echo than through Alexa. |
 | Volume overrides | Optional. Set a speaker's volume through another entity, for example a WiiM's Alexa entity through its WiiM entity, which responds faster. |
 | Knob ESPHome name | The knob's ESPHome name, usually `volume_knob`, so the screen gets its status. |
 
@@ -154,6 +155,30 @@ HACS.
 A **volume override** in the blueprint is a good alternative for an Echo
 that's paired with a WiiM: map the Alexa entity to the WiiM entity and the
 volume goes through the WiiM, which responds in about 30 ms.
+
+### Echo volume
+
+How Echos handle volume, and what the blueprint does about it:
+
+- **30 levels.** Each press of an Echo's volume button moves 1/30, about
+  3.33% (measured on an Echo Dot and an Echo Studio: 23%, 27%, 30%, 33%).
+  Voice uses 0 to 10. Home Assistant can set any percentage, but you hear
+  the Echo's own levels, so 2% clicks fell between them: some did nothing
+  and others jumped. On an Echo, or an Alexa group, each click of the knob
+  is now one of those levels, snapped to them. The dial has 30 clicks per
+  turn, so a full turn goes from 0 to 100%. WiiMs and other speakers keep
+  the Volume per click setting.
+- **Through Amazon.** Alexa Media Player sends every volume change through
+  Amazon's servers, so you hear it 1 to 2 seconds later. The knob's ring
+  moves at once.
+- **Spotify is quicker.** When Spotify is playing on the Echo, the knob
+  turns Spotify's volume instead (the Spotify volume setting), the way the
+  Spotify app does, and in the same Echo levels.
+- **Groups.** An Alexa group has no volume of its own: each Echo in it is
+  set, one after another. Echos in a stereo pair or group move together.
+- **WiiMs with Alexa built in** have an Alexa entity too. Add a volume
+  override (Alexa entity to WiiM entity) for every one that's in a group
+  on the knob, so its volume goes straight to the WiiM.
 
 ## Documentation
 

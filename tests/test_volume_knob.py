@@ -4,11 +4,26 @@ from pathlib import Path
 import shutil
 
 import pytest
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_mock_service
 
 BLUEPRINT = Path(__file__).parents[1] / "blueprints/automation/volume_knob.yaml"
 KNOB = "knob-device-id"
+MY_FAVORITES = [
+    {"name": "Jazz", "play": "https://open.spotify.com/playlist/AbC123?si=x"},
+    {"name": "Radio", "play": "script.radio"},
+    {"name": "Stream", "play": "http://radio.example/stream.mp3"},
+    {"name": "No play"},
+    "not a favorite",
+]
+SPOTIFY_PLAYLISTS = [
+    {"title": "Road Trip", "media_content_id": "spotify:playlist:rt"},
+    {"title": "Jazz copy", "media_content_id": "spotify:playlist:AbC123"},
+    {"title": "A very long playlist name that won't fit", "media_content_id": "spotify:playlist:long"},
+    {"title": "Pipe | name", "media_content_id": "spotify:album:pipe"},
+]
 HELPER = "input_text.knob_target"
 GROUP = "media_player.outdoors"
 TARGETS = [GROUP, "media_player.office", "media_player.kitchen"]
@@ -21,7 +36,11 @@ async def calls(hass, request):
     Parametrize indirectly to pick the now-playing source (default fixed).
     """
     param = getattr(request, "param", "fixed")
-    source, ha_url = param if isinstance(param, tuple) else (param, None)
+    fav_source = "spotify"
+    if isinstance(param, dict):
+        source, ha_url, fav_source = param.get("source", "fixed"), None, param["fav"]
+    else:
+        source, ha_url = param if isinstance(param, tuple) else (param, None)
     dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(BLUEPRINT, dest)
@@ -66,10 +85,20 @@ async def calls(hass, request):
             "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
             "message": ("esphome", "volume_knob_show_message"),
-            "select_source": ("media_player", "select_source"),
             "join": ("media_player", "join"),
+            "favorites": ("esphome", "volume_knob_show_favorites"),
+            "play_media": ("media_player", "play_media"),
+            "script": ("script", "turn_on"),
         }.items()
     }
+    mocks["select_source"] = spotify_select_source(hass)
+    mocks["browse"] = async_mock_service(
+        hass,
+        "media_player",
+        "browse_media",
+        response={"media_player.spotify": {"children": SPOTIFY_PLAYLISTS}},
+        supports_response=SupportsResponse.ONLY,
+    )
     mocks["volume"] = speaker_volume_set(hass)
     assert await async_setup_component(
         hass,
@@ -90,6 +119,8 @@ async def calls(hass, request):
                             "media_player.alexa_wiim": "media_player.wiim"
                         },
                         "knob_node": "volume_knob",
+                        "favorites_source": fav_source,
+                        "favorites": MY_FAVORITES,
                         **({"ha_url": ha_url} if ha_url is not None else {}),
                     },
                 }
@@ -100,6 +131,23 @@ async def calls(hass, request):
     assert hass.states.get("automation.volume_knob").state == "on"
     yield mocks
     dest.unlink()
+
+
+def spotify_select_source(hass):
+    """Mock media_player.select_source like Spotify: it records the call,
+    then reports the new device as its source."""
+    recorded = []
+
+    async def select_source(call):
+        recorded.append(call)
+        for e in call.data["entity_id"]:
+            old = hass.states.get(e)
+            attrs = dict(old.attributes) if old else {}
+            attrs["source"] = call.data["source"]
+            hass.states.async_set(e, old.state if old else "idle", attrs)
+
+    hass.services.async_register("media_player", "select_source", select_source)
+    return recorded
 
 
 def speaker_volume_set(hass, delay=0.0):
@@ -710,3 +758,103 @@ async def test_old_knob_long_press_still_changes_speaker(hass, calls):
     await knob(hass, "long_press")
     assert hass.states.get(HELPER).state == TARGETS[1]
     assert calls["select_source"] == []
+
+
+# ---- Favorites (knob 0.12) -----------------------------------------------
+
+FAV_NAMES = "Jazz|Radio|Stream|Road Trip|A very long playlist na...|Pipe / name"
+
+
+async def favorite_names(hass, calls):
+    calls["favorites"].clear()
+    await knob(hass, "favorites")
+    return [c.data["names"] for c in calls["favorites"]]
+
+
+async def test_favorites_list_mine_then_spotify(hass, calls):
+    """Own list first (bad entries skipped), then Spotify's playlists
+    without the one already in the list, names shortened and without |."""
+    assert await favorite_names(hass, calls) == [FAV_NAMES]
+    browse = calls["browse"][-1].data
+    assert browse["entity_id"] == ["media_player.spotify"]
+    assert browse["media_content_type"] == "current_user_playlists"
+
+
+@pytest.mark.parametrize("calls", [{"fav": "list"}], indirect=True)
+async def test_favorites_only_my_list(hass, calls):
+    assert await favorite_names(hass, calls) == ["Jazz|Radio|Stream"]
+    assert calls["browse"] == []
+
+
+async def test_favorites_when_spotify_lists_nothing(hass, calls):
+    """A playback player that isn't Spotify answers with no spotify: links,
+    or fails: only your own list."""
+    hass.services.async_remove("media_player", "browse_media")
+    async_mock_service(
+        hass, "media_player", "browse_media",
+        response={"media_player.spotify": {"children": [{"title": "Line in", "media_content_id": "line_in"}]}},
+        supports_response=SupportsResponse.ONLY,
+    )
+    assert await favorite_names(hass, calls) == ["Jazz|Radio|Stream"]
+    hass.services.async_remove("media_player", "browse_media")
+    async_mock_service(
+        hass, "media_player", "browse_media",
+        supports_response=SupportsResponse.ONLY,
+        raise_exception=HomeAssistantError("not supported"),
+    )
+    assert await favorite_names(hass, calls) == ["Jazz|Radio|Stream"]
+
+
+async def play_favorite(hass, calls, target, index):
+    hass.states.async_set(HELPER, target)
+    await hass.async_block_till_done()
+    calls["message"].clear()
+    await knob(hass, "play_favorite", index=index)
+    return [c.data["message"] for c in calls["message"]]
+
+
+async def test_play_spotify_favorite_moves_spotify_first(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "office"})
+    spotify(hass, state="idle")
+    assert await play_favorite(hass, calls, "media_player.office", 0) == ["Playing Jazz"]
+    assert calls["select_source"][-1].data["source"] == "Office"
+    play = calls["play_media"][-1].data
+    assert play["entity_id"] == ["media_player.spotify"]
+    assert play["media_content_id"] == "spotify:playlist:AbC123"
+    assert play["media_content_type"] == "playlist"
+
+
+async def test_play_spotify_playlist_from_spotify_list(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.5, "friendly_name": "Office"})
+    spotify(hass, source="Office")
+    assert await play_favorite(hass, calls, "media_player.office", 5) == ["Playing Pipe | name"]
+    assert calls["select_source"] == []  # already there
+    play = calls["play_media"][-1].data
+    assert (play["media_content_id"], play["media_content_type"]) == ("spotify:album:pipe", "album")
+
+
+async def test_play_spotify_favorite_on_speaker_spotify_cannot_see(hass, calls):
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+    spotify(hass, state="idle")
+    assert await play_favorite(hass, calls, "media_player.kitchen", 3) == ["Kitchen isn't in Spotify"]
+    assert calls["play_media"] == [] and calls["select_source"] == []
+
+
+async def test_play_script_favorite(hass, calls):
+    assert await play_favorite(hass, calls, GROUP, 1) == ["Playing Radio"]
+    call = calls["script"][-1].data
+    assert call["entity_id"] == ["script.radio"]
+    assert call["variables"]["speaker"] == GROUP
+    assert call["variables"]["speakers"] == ["media_player.wiim", "media_player.porch", "media_player.offline", "media_player.no_volume"]
+
+
+async def test_play_other_media_on_the_speaker(hass, calls):
+    assert await play_favorite(hass, calls, "media_player.kitchen", 2) == ["Playing Stream"]
+    play = calls["play_media"][-1].data
+    assert play["entity_id"] == ["media_player.kitchen"]
+    assert play["media_content_id"] == "http://radio.example/stream.mp3"
+
+
+async def test_play_favorite_out_of_range(hass, calls):
+    assert await play_favorite(hass, calls, "media_player.kitchen", 40) == ["Favorite not found"]
+    assert calls["play_media"] == [] and calls["script"] == []

@@ -304,6 +304,13 @@ differs from Home Assistant's.
 
 ### Stage 5b: Favorites (owner design, 2026-12-21)
 
+**Status:** built with 0.12, in testing on the owner's knob. Blueprint:
+inputs "Favorites" and "My favorites", events `favorites` and
+`play_favorite`, 9 tests. Firmware: swipe up opens Favorites (the speaker
+list is gone), `show_favorites` action, a finger drag scrolls the list
+(LVGL's own roller), a tap plays the row tapped, a swipe sideways goes back,
+"Couldn't load favorites" if the blueprint doesn't answer in 5 s.
+
 **Gestures, new map:**
 
 | Gesture | Now | After |

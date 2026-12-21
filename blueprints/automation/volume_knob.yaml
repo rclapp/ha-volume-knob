@@ -6,8 +6,8 @@ blueprint:
     For a speaker group, each speaker is stepped separately, so the balance
     between them is kept. A long press moves to the next speaker or group, a
     press plays or pauses. A touch
-    screen can send swipes, play or pause, skip back and forward, and pick a
-    speaker or group from a list.
+    screen can send swipes, play or pause, skip back and forward, pick a
+    speaker or group, move the music to it, and play a favorite on it.
 
 
     Alexa speaker groups need Alexa Media Player with the
@@ -100,6 +100,33 @@ blueprint:
       default: {}
       selector:
         object: {}
+    favorites_source:
+      name: Favorites (knob 0.12+)
+      description: >
+        What the knob's Favorites list (swipe up) offers. A pick plays on the
+        selected speaker. "My list, then my Spotify playlists" reads your
+        playlists from the Now playing player above when that's Spotify.
+      default: spotify
+      selector:
+        select:
+          options:
+            - label: My list, then my Spotify playlists
+              value: spotify
+            - label: Only my list
+              value: list
+    favorites:
+      name: My favorites (optional)
+      description: >
+        Your own favorites, shown first in the list. Each has a `name` and
+        what to `play`: a Spotify link (`spotify:playlist:...` or an
+        open.spotify.com link), a script (`script.my_radio`, which gets
+        `speaker` and `speakers` as variables), or any other media the
+        speaker can play. For example:
+        `[{name: Morning jazz, play: "spotify:playlist:37i9dQZF1DXbITWG1ZJKYt"},
+        {name: Radio, play: script.my_radio}]`
+      default: []
+      selector:
+        object: {}
     knob_node:
       name: Knob ESPHome name (optional)
       description: >
@@ -140,6 +167,8 @@ variables:
   overrides: !input volume_entities
   node: !input knob_node
   art_base: !input ha_url
+  fav_source: !input favorites_source
+  my_favorites: !input favorites
 
 triggers:
   - trigger: event
@@ -375,9 +404,9 @@ actions:
             value_template: "{{ knob_action == 'move_here' }}"
         sequence:
           - variables:
-              dest_name: "{{ state_attr(target, 'friendly_name') or target }}"
+              dest_name: &dest_name "{{ state_attr(target, 'friendly_name') or target }}"
               # Spotify Connect device names, matched without case.
-              spotify_device: >-
+              spotify_device: &spotify_device >-
                 {% set ns = namespace(out='') %}
                 {% for d in state_attr(playback, 'source_list') or [] %}
                   {% if d is string and d | lower == dest_name | lower %}
@@ -454,6 +483,161 @@ actions:
                 continue_on_error: true
                 data:
                   message: "{{ message }}"
+      - alias: "Favorites (knob 0.12+): send the list, or play one"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action in ['favorites', 'play_favorite'] }}"
+        sequence:
+          - variables:
+              # Your own list, with open.spotify.com links made into
+              # spotify: links.
+              own: >-
+                {% set ns = namespace(out=[]) %}
+                {% for f in (my_favorites if my_favorites is list else []) %}
+                  {% if f is mapping and f.get('name') and f.get('play') %}
+                    {% set play = f.play | string | trim | regex_replace(
+                         '^https?://open\\.spotify\\.com/(intl-[a-z-]+/)?([a-z]+)/([A-Za-z0-9]+).*$',
+                         'spotify:\\2:\\3') %}
+                    {% set ns.out = ns.out + [{'name': f.name | string, 'play': play}] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.out }}
+              # Spotify's playlists, when the playback player is Spotify.
+              # Any other player fails the call or lists no spotify: links,
+              # so only your own list is shown.
+              use_spotify: "{{ fav_source == 'spotify' }}"
+          - if:
+              - condition: template
+                value_template: "{{ use_spotify }}"
+            then:
+              - action: media_player.browse_media
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playback }}"
+                data:
+                  media_content_type: current_user_playlists
+                  media_content_id: current_user_playlists
+                response_variable: browse
+              - &favorites_steps
+                sequence:
+                  - variables:
+                      # Your list, then Spotify's playlists, at most 20.
+                      favs: >-
+                        {% set ns = namespace(out=own, seen=own | map(attribute='play') | list) %}
+                        {% set b = browse.get(playback) if browse is defined
+                                   and browse is mapping else none %}
+                        {% set kids = (b.children if b is not none else none) or [] %}
+                        {% for c in kids %}
+                          {% set uri = c.media_content_id | string %}
+                          {% if c.title and uri.startswith('spotify:') and uri not in ns.seen %}
+                            {% set ns.out = ns.out + [{'name': c.title | string, 'play': uri}] %}
+                            {% set ns.seen = ns.seen + [uri] %}
+                          {% endif %}
+                        {% endfor %}
+                        {{ ns.out[:20] }}
+                  - choose:
+                      - alias: "Send the names to the knob"
+                        conditions: "{{ knob_action == 'favorites' }}"
+                        sequence:
+                          - if:
+                              - condition: template
+                                value_template: "{{ node | string | length > 0 }}"
+                            then:
+                              - action: "esphome.{{ node }}_show_favorites"
+                                continue_on_error: true
+                                data:
+                                  names: >-
+                                    {% set ns = namespace(out=[]) %}
+                                    {% for f in favs %}
+                                      {% set n = f.name | replace('|', '/') | replace('\n', ' ') | trim %}
+                                      {% set n = n[:23] ~ '...' if n | length > 26 else n %}
+                                      {% set ns.out = ns.out + [n] %}
+                                    {% endfor %}
+                                    {{ ns.out | join('|') }}
+                      - alias: "Play one on the selected speaker"
+                        conditions: "{{ knob_action == 'play_favorite' }}"
+                        sequence:
+                          - variables:
+                              index: >-
+                                {% set i = trigger.event.data.index | default('') | string %}
+                                {{ i | int if i | regex_match('^[0-9]+$') else -1 }}
+                              pick: >-
+                                {{ favs[index] if 0 <= index < favs | count else {} }}
+                              play: "{{ pick.get('play', '') | string }}"
+                              dest_name: *dest_name
+                              spotify_device: *spotify_device
+                              kind: >-
+                                {% if not play %}none
+                                {% elif play.startswith('script.') %}script
+                                {% elif play.startswith('spotify:') %}{{ 'spotify' if spotify_device else 'not_in_spotify' }}
+                                {% else %}media{% endif %}
+                              message: >-
+                                {% set k = kind | trim %}
+                                {% if k == 'none' %}Favorite not found
+                                {% elif k == 'not_in_spotify' %}{{ dest_name }} isn't in Spotify
+                                {% else %}Playing {{ pick.name }}{% endif %}
+                          - choose:
+                              - conditions: "{{ kind | trim == 'spotify' }}"
+                                sequence:
+                                  # Move Spotify to the speaker first, and wait
+                                  # until it says so, so the playlist starts
+                                  # there and not on Spotify's last device.
+                                  - if:
+                                      - condition: template
+                                        value_template: >-
+                                          {{ (state_attr(playback, 'source') or '') | lower
+                                             != spotify_device | lower }}
+                                    then:
+                                      - action: media_player.select_source
+                                        continue_on_error: true
+                                        target:
+                                          entity_id: "{{ playback }}"
+                                        data:
+                                          source: "{{ spotify_device }}"
+                                      - wait_template: >-
+                                          {{ (state_attr(playback, 'source') or '') | lower
+                                             == spotify_device | lower }}
+                                        timeout: "00:00:05"
+                                        continue_on_timeout: true
+                                  - action: media_player.play_media
+                                    continue_on_error: true
+                                    target:
+                                      entity_id: "{{ playback }}"
+                                    data:
+                                      media_content_id: "{{ play }}"
+                                      media_content_type: >-
+                                        {% set t = play.split(':')[1] if play.count(':') >= 2 else '' %}
+                                        {{ t if t in ['playlist', 'album', 'artist', 'track', 'episode', 'show']
+                                           else 'playlist' }}
+                              - conditions: "{{ kind | trim == 'script' }}"
+                                sequence:
+                                  - action: script.turn_on
+                                    continue_on_error: true
+                                    target:
+                                      entity_id: "{{ play }}"
+                                    data:
+                                      variables:
+                                        speaker: "{{ target }}"
+                                        speakers: "{{ volume_players }}"
+                              - conditions: "{{ kind | trim == 'media' }}"
+                                sequence:
+                                  - action: media_player.play_media
+                                    continue_on_error: true
+                                    target:
+                                      entity_id: "{{ target }}"
+                                    data:
+                                      media_content_id: "{{ play }}"
+                                      media_content_type: music
+                          - if:
+                              - condition: template
+                                value_template: "{{ node | string | length > 0 }}"
+                            then:
+                              - action: "esphome.{{ node }}_show_message"
+                                continue_on_error: true
+                                data:
+                                  message: "{{ message | trim }}"
+            else:
+              - *favorites_steps
       # long_press: knobs before 0.12, where a hold changed speaker.
       - alias: "Long press or swipe: choose another speaker or group"
         conditions:

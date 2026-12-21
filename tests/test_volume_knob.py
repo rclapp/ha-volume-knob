@@ -551,3 +551,35 @@ async def test_art_local_copy_when_songs_differ(hass, calls):
     assert calls["status"][-1].data["art_path"] == (
         "/api/media_player_proxy/media_player.kitchen?token=k"
     )
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_ignores_spotify_playing_elsewhere(hass, calls):
+    """Spotify plays on another device: an idle selected speaker shows idle,
+    not that song."""
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {"media_title": "Song", "source": "Living Room", "entity_picture": "/p"},
+    )
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.31, "friendly_name": "Kitchen"})
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    status = calls["status"][-1].data
+    assert status["title"] == ""
+    assert status["playing"] is False
+    await knob(hass, "press")
+    assert calls["play_pause"][-1].data["entity_id"] == ["media_player.kitchen"]
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_follow_uses_spotify_playing_on_selected_speaker(hass, calls):
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {"media_title": "Song", "source": "kitchen", "entity_picture": "/p"},
+    )
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.31, "friendly_name": "Kitchen"})
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["title"] == "Song"

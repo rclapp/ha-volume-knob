@@ -67,7 +67,9 @@ blueprint:
         speaker and group (with their members and volume overrides), so
         Amazon Music on an Echo or a source on a WiiM works with no changes.
         "Follow the selected speaker" uses what the selected speaker or
-        group is playing, then the player above if it is playing.
+        group is playing, then the player above if it is playing on that
+        speaker (Spotify names its device, which must match the speaker's
+        name; a player that names no device is always used).
       default: fixed
       selector:
         select:
@@ -218,9 +220,17 @@ actions:
           {% endif %}
         {% endfor %}
         {% set on = ns.c | select('is_state', 'playing') | list %}
+        {#- Follow falls back to the playback player only when it plays on
+            the selected speaker: Spotify names its device in `source`. A
+            player without a source (not Spotify) still falls back. -#}
+        {% set dev = state_attr(playback, 'source') %}
+        {% set names = ns.c | map('state_attr', 'friendly_name')
+                       | select('string') | map('lower') | list %}
+        {% set on_sp = dev is not string or dev | lower in names %}
         {% if source not in ['follow', 'auto'] %}{{ playback }}
         {% elif on %}{{ on[0] }}
-        {% elif source == 'follow' and is_state(playback, 'playing') %}{{ playback }}
+        {% elif source == 'follow' and is_state(playback, 'playing')
+              and on_sp %}{{ playback }}
         {% elif ns.paused %}{{ ns.paused[0] }}
         {% elif source == 'follow' %}{{ sp }}
         {% else %}{{ playback }}{% endif %}

@@ -36,9 +36,11 @@ async def calls(hass, request):
     Parametrize indirectly to pick the now-playing source (default fixed).
     """
     param = getattr(request, "param", "fixed")
-    fav_source = "spotify"
+    fav_source, spotify_volume = "spotify", True
     if isinstance(param, dict):
-        source, ha_url, fav_source = param.get("source", "fixed"), None, param["fav"]
+        source, ha_url = param.get("source", "fixed"), None
+        fav_source = param.get("fav", "spotify")
+        spotify_volume = param.get("spotify_volume", True)
     else:
         source, ha_url = param if isinstance(param, tuple) else (param, None)
     dest = Path(hass.config.path("blueprints/automation/test/volume_knob.yaml"))
@@ -89,6 +91,7 @@ async def calls(hass, request):
             "favorites": ("esphome", "volume_knob_show_favorites"),
             "play_media": ("media_player", "play_media"),
             "script": ("script", "turn_on"),
+            "update": ("homeassistant", "update_entity"),
         }.items()
     }
     mocks["select_source"] = spotify_select_source(hass)
@@ -120,6 +123,7 @@ async def calls(hass, request):
                         },
                         "knob_node": "volume_knob",
                         "favorites_source": fav_source,
+                        "spotify_volume": spotify_volume,
                         "favorites": MY_FAVORITES,
                         **({"ha_url": ha_url} if ha_url is not None else {}),
                     },
@@ -858,3 +862,52 @@ async def test_play_other_media_on_the_speaker(hass, calls):
 async def test_play_favorite_out_of_range(hass, calls):
     assert await play_favorite(hass, calls, "media_player.kitchen", 40) == ["Favorite not found"]
     assert calls["play_media"] == [] and calls["script"] == []
+
+
+# ---- Spotify volume: a turn on the speaker Spotify plays on --------------
+
+VOLUME_SET = 4
+
+
+def spotify_on_office(hass, features=VOLUME_SET):
+    hass.states.async_set("media_player.office", "idle", {"volume_level": 0.25, "friendly_name": "Office"})
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {"media_title": "Song", "source": "office", "volume_level": 0.4, "supported_features": features},
+    )
+    hass.states.async_set(HELPER, "media_player.office")
+
+
+async def test_turn_uses_spotify_volume_when_spotify_plays_here(hass, calls):
+    spotify_on_office(hass)
+    await hass.async_block_till_done()
+    assert calls["status"][-1].data["volume"] == 40  # Spotify's, not the Echo's 25
+    await knob(hass, "rotate", steps=2, turn_base=40, turn_total=2)
+    assert volume_calls(calls) == [(("media_player.spotify",), 0.44)]
+    assert calls["update"][-1].data["entity_id"] == ["media_player.spotify"]
+    assert calls["status"][-1].data["volume"] == 44
+
+
+async def test_turn_uses_speaker_when_spotify_plays_elsewhere(hass, calls):
+    spotify_on_office(hass)
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1)
+    assert volume_calls(calls) == [(("media_player.kitchen",), 0.33)]
+    assert calls["update"] == []
+
+
+async def test_turn_uses_speaker_when_spotify_cannot_set_volume(hass, calls):
+    spotify_on_office(hass, features=0)
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1)
+    assert volume_calls(calls) == [(("media_player.office",), 0.27)]
+
+
+@pytest.mark.parametrize("calls", [{"spotify_volume": False}], indirect=True)
+async def test_spotify_volume_off(hass, calls):
+    spotify_on_office(hass)
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1)
+    assert volume_calls(calls) == [(("media_player.office",), 0.27)]

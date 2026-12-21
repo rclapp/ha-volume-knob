@@ -127,6 +127,16 @@ blueprint:
       default: []
       selector:
         object: {}
+    spotify_volume:
+      name: Spotify volume
+      description: >
+        When the Now playing player is Spotify and it is playing on the
+        selected speaker, turn Spotify's volume, as the Spotify app does.
+        Much quicker on an Echo than going through Alexa. Off: always the
+        speaker's own volume.
+      default: true
+      selector:
+        boolean: {}
     knob_node:
       name: Knob ESPHome name (optional)
       description: >
@@ -168,6 +178,7 @@ variables:
   node: !input knob_node
   art_base: !input ha_url
   fav_source: !input favorites_source
+  spotify_volume: !input spotify_volume
   my_favorites: !input favorites
 
 triggers:
@@ -229,6 +240,16 @@ actions:
           {% if e not in ns.out %}{% set ns.out = ns.out + [e] %}{% endif %}
         {% endfor %}
         {{ ns.out }}
+      # The volume a turn changes: Spotify's, when Spotify plays on this
+      # speaker (quick, like the Spotify app); otherwise the speakers'.
+      turn_players: >-
+        {% set dev = state_attr(playback, 'source') %}
+        {% set name = state_attr(target, 'friendly_name') or target %}
+        {{ [playback] if spotify_volume and is_state(playback, 'playing')
+           and dev is string and dev | lower == name | lower
+           and (state_attr(playback, 'supported_features') | int(0))
+               | bitwise_and(4) > 0
+           else volume_players }}
       sp: "{{ target }}"
       # The player whose song is shown and controlled, for speaker sp.
       player: &now_playing >-
@@ -308,13 +329,13 @@ actions:
               turn_total: "{{ trigger.event.data.turn_total | default(0) | int(0) }}"
               plan: >-
                 {% set ns = namespace(items=[]) %}
-                {% if volume_players | count == 1 and turn_base >= 0
-                      and states(volume_players[0]) not in ['unavailable', 'unknown'] %}
+                {% if turn_players | count == 1 and turn_base >= 0
+                      and states(turn_players[0]) not in ['unavailable', 'unknown'] %}
                   {% set n = ([([turn_base / 100 + turn_total * step / 100, 0] | max), 1]
                               | min) | round(2) %}
-                  {% set ns.items = [{'entity': volume_players[0], 'level': n}] %}
+                  {% set ns.items = [{'entity': turn_players[0], 'level': n}] %}
                 {% else %}
-                {% for e in volume_players %}
+                {% for e in turn_players %}
                   {% set v = state_attr(e, 'volume_level') %}
                   {% if states(e) not in ['unavailable', 'unknown']
                      and v is number %}
@@ -340,6 +361,15 @@ actions:
                          | map(attribute='entity') | list }}
                   data:
                     volume_level: "{{ repeat.item }}"
+          # Spotify reports its volume only when polled: ask for it now.
+          - if:
+              - condition: template
+                value_template: "{{ plan | count > 0 and turn_players == [playback] }}"
+            then:
+              - action: homeassistant.update_entity
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playback }}"
           # Wait for the speakers to report the new volume, so the status
           # sent next, and the next turn, use it rather than a stale one.
           - if:
@@ -671,8 +701,17 @@ actions:
               {% if e not in ns.out %}{% set ns.out = ns.out + [e] %}{% endif %}
             {% endfor %}
             {{ ns.out }}
+          # Spotify's volume when Spotify plays here, as a turn uses.
+          level_players: >-
+            {% set dev = state_attr(playback, 'source') %}
+            {% set name = state_attr(shown, 'friendly_name') or shown %}
+            {{ [playback] if spotify_volume and is_state(playback, 'playing')
+               and dev is string and dev | lower == name | lower
+               and (state_attr(playback, 'supported_features') | int(0))
+                   | bitwise_and(4) > 0
+               else shown_players }}
           levels: >-
-            {{ shown_players | reject('is_state', ['unavailable', 'unknown'])
+            {{ level_players | reject('is_state', ['unavailable', 'unknown'])
                | map('state_attr', 'volume_level') | select('number')
                | list }}
           sp: "{{ shown }}"

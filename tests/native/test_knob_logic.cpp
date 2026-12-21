@@ -163,22 +163,22 @@ static void test_colours() {
 static void test_art_url() {
   const std::string path = "/api/media_player_proxy/media_player.wiim?token=abc&cache=1";
   // Nothing to show.
-  CHECK_STR(knob::art_url("", "", "192.168.1.50").c_str(), "");
+  CHECK_STR(knob::art_url("", "", "10.0.0.5").c_str(), "");
   // The connected Home Assistant's address, on 8123.
-  CHECK_STR(knob::art_url(path, "", "192.168.1.50").c_str(),
-            "http://192.168.1.50:8123/api/media_player_proxy/media_player.wiim?token=abc&cache=1");
+  CHECK_STR(knob::art_url(path, "", "10.0.0.5").c_str(),
+            "http://10.0.0.5:8123/api/media_player_proxy/media_player.wiim?token=abc&cache=1");
   // IPv4-mapped IPv6 is shown as plain IPv4.
   CHECK_STR(knob::art_url("/a.jpg", "", "::ffff:10.0.0.2").c_str(), "http://10.0.0.2:8123/a.jpg");
   // IPv6 needs brackets.
   CHECK_STR(knob::art_url("/a.jpg", "", "fe80::1").c_str(), "http://[fe80::1]:8123/a.jpg");
   // A configured ha_url wins, with or without a trailing slash.
-  CHECK_STR(knob::art_url("/a.jpg", "https://ha.example.com", "192.168.1.50").c_str(),
+  CHECK_STR(knob::art_url("/a.jpg", "https://ha.example.com", "10.0.0.5").c_str(),
             "https://ha.example.com/a.jpg");
   CHECK_STR(knob::art_url("/a.jpg", "http://10.1.1.1:8123/", "").c_str(), "http://10.1.1.1:8123/a.jpg");
   // No configured URL and no connection: homeassistant.local.
   CHECK_STR(knob::art_url("/a.jpg", "", "").c_str(), "http://homeassistant.local:8123/a.jpg");
   // Full URLs pass through untouched.
-  CHECK_STR(knob::art_url("https://i.scdn.co/image/x", "", "192.168.1.50").c_str(), "https://i.scdn.co/image/x");
+  CHECK_STR(knob::art_url("https://i.scdn.co/image/x", "", "10.0.0.5").c_str(), "https://i.scdn.co/image/x");
   CHECK_STR(knob::art_url("http://wiim.local/cover.jpg", "http://x", "").c_str(), "http://wiim.local/cover.jpg");
   // A relative path without a leading slash still gets one.
   CHECK_STR(knob::art_url("api/x", "", "1.2.3.4").c_str(), "http://1.2.3.4:8123/api/x");

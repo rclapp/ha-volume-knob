@@ -106,7 +106,7 @@ waits for the speaker list in stage 3.
 
 Firmware updates: build on the Mac (`esphome compile`, about 40 s once the
 toolchain is installed) and upload with `esphome upload --device
-192.168.1.81`. ESPHome's own OTA compresses the image and took about 15 s
+<knob address>`. ESPHome's own OTA compresses the image and took about 15 s
 at -80 dBm, where the web page upload failed every time.
 
 **Found while testing:**

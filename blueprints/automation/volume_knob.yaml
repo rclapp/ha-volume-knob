@@ -82,7 +82,10 @@ blueprint:
               value: auto
     step:
       name: Volume per click
-      description: How much one click of the knob changes the volume.
+      description: >
+        How much one click of the knob changes the volume. Echos (Alexa
+        Media Player) always move one of their 30 levels per click, like a
+        press of their volume button, so a full turn goes from 0 to 100%.
       default: 2
       selector:
         number:
@@ -327,20 +330,44 @@ actions:
               # make turns start from the wrong place.
               turn_base: "{{ trigger.event.data.turn_base | default(-1) | int(-1) }}"
               turn_total: "{{ trigger.event.data.turn_total | default(0) | int(0) }}"
+              # Echos (Alexa Media Player) have 30 volume levels, one per
+              # press of their button: there a click is one level, snapped
+              # to the Echo's own steps, so every click is one you hear. That
+              # holds for Spotify playing on an Echo too.
+              echo_players: >-
+                {% set amp = integration_entities('alexa_media') %}
+                {% set ns = namespace(out=[]) %}
+                {% for e in turn_players %}
+                  {% set via = target if e == playback and e not in volume_players else e %}
+                  {% if via in amp or state_attr(via, 'last_called') is not none %}
+                    {% set ns.out = ns.out + [e] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.out }}
               plan: >-
                 {% set ns = namespace(items=[]) %}
                 {% if turn_players | count == 1 and turn_base >= 0
                       and states(turn_players[0]) not in ['unavailable', 'unknown'] %}
-                  {% set n = ([([turn_base / 100 + turn_total * step / 100, 0] | max), 1]
-                              | min) | round(2) %}
+                  {% if turn_players[0] in echo_players %}
+                    {% set k = ((turn_base * 30 / 100) | round(0)) + turn_total %}
+                    {% set n = (([[k, 0] | max, 30] | min) / 30) | round(2) %}
+                  {% else %}
+                    {% set n = ([([turn_base / 100 + turn_total * step / 100, 0] | max), 1]
+                                | min) | round(2) %}
+                  {% endif %}
                   {% set ns.items = [{'entity': turn_players[0], 'level': n}] %}
                 {% else %}
                 {% for e in turn_players %}
                   {% set v = state_attr(e, 'volume_level') %}
                   {% if states(e) not in ['unavailable', 'unknown']
                      and v is number %}
-                    {% set n = ([([v + steps * step / 100, 0] | max), 1]
-                                | min) | round(2) %}
+                    {% if e in echo_players %}
+                      {% set k = ((v * 30) | round(0)) + steps %}
+                      {% set n = (([[k, 0] | max, 30] | min) / 30) | round(2) %}
+                    {% else %}
+                      {% set n = ([([v + steps * step / 100, 0] | max), 1]
+                                  | min) | round(2) %}
+                    {% endif %}
                     {% if n != v %}
                       {% set ns.items = ns.items + [{'entity': e, 'level': n}] %}
                     {% endif %}

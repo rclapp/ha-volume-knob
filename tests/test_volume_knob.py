@@ -951,3 +951,55 @@ async def test_spotify_turn_does_not_wait_for_an_exact_level(hass, calls):
     start = time.monotonic()
     await knob(hass, "rotate", steps=1, turn_base=40, turn_total=1)
     assert rounded and time.monotonic() - start < 1.0
+
+
+# ---- Echos: 30 levels, one per click --------------------------------------
+
+ECHO = {"last_called": False}  # an Alexa Media Player attribute
+
+
+async def test_echo_click_is_one_echo_level(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {**ECHO, "volume_level": 0.3})
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1, turn_base=30, turn_total=1)
+    assert volume_calls(calls) == [(("media_player.office",), 0.33)]  # 10 of 30
+
+
+async def test_echo_turn_snaps_to_echo_levels(hass, calls):
+    """A level between the Echo's steps (31%) lands on them."""
+    hass.states.async_set("media_player.office", "idle", {**ECHO, "volume_level": 0.31})
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=2)
+    assert volume_calls(calls) == [(("media_player.office",), 0.37)]  # 9 + 2 = 11 of 30
+
+
+async def test_echo_turn_stops_at_full_and_zero(hass, calls):
+    hass.states.async_set("media_player.office", "idle", {**ECHO, "volume_level": 0.97})
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1, turn_base=97, turn_total=3)
+    assert volume_calls(calls) == [(("media_player.office",), 1.0)]
+    calls["volume"].clear()
+    await knob(hass, "rotate", steps=-1, turn_base=3, turn_total=-5)
+    assert volume_calls(calls) == [(("media_player.office",), 0.0)]
+
+
+async def test_group_with_echo_and_wiim_steps_each_its_own_way(hass, calls):
+    """The Echo moves one level per click; the WiiM 2% per click."""
+    hass.states.async_set("media_player.porch", "idle", {**ECHO, "volume_level": 0.5})
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=3)
+    assert volume_calls(calls) == [
+        (("media_player.porch",), 0.6),  # 15 + 3 = 18 of 30
+        (("media_player.wiim",), 0.36),
+    ]
+
+
+async def test_spotify_on_an_echo_uses_echo_levels(hass, calls):
+    spotify_on_office(hass)
+    hass.states.async_set("media_player.office", "idle", {**ECHO, "volume_level": 0.25, "friendly_name": "Office"})
+    await hass.async_block_till_done()
+    await knob(hass, "rotate", steps=1, turn_base=40, turn_total=1)
+    assert volume_calls(calls) == [(("media_player.spotify",), 0.43)]  # 12 + 1 = 13 of 30

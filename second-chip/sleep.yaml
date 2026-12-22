@@ -1,0 +1,35 @@
+# For the knob's SECOND chip only (the plain ESP32 behind the unused audio
+# output), not the ESP32-S3 that runs the knob. Its factory Bluetooth audio
+# firmware never sleeps, so it drains the battery even while the knob does.
+# This puts it in deep sleep at every start, with nothing to wake it. The
+# ESP32-S3 can't switch this chip off: its enable pin is wired on.
+#
+# Load it with second-chip/second_chip.sh, which backs up the factory firmware
+# first and refuses to write to the ESP32-S3.
+esphome:
+  name: knob-second-chip
+  friendly_name: Knob second chip
+  on_boot:
+    # Before anything else starts. No Wi-Fi and no Bluetooth in this build.
+    priority: 1200
+    then:
+      - lambda: |-
+          // GPIO 32 is the audio converter's mute pin: hold it muted.
+          rtc_gpio_init(GPIO_NUM_32);
+          rtc_gpio_set_direction(GPIO_NUM_32, RTC_GPIO_MODE_OUTPUT_ONLY);
+          rtc_gpio_set_level(GPIO_NUM_32, 0);
+          rtc_gpio_hold_en(GPIO_NUM_32);
+          esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+          esp_deep_sleep_start();
+  includes:
+    - <esp_sleep.h>
+    - <driver/rtc_io.h>
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO

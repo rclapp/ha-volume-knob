@@ -287,9 +287,12 @@ Known limits, roughly in order of how much you'd notice them:
 - **Wi-Fi is weak in the metal case:** about −80 dBm a room away from the
   router. It works, but keep the knob within reasonable range. Power saver
   saves battery but can make a weak link less reliable.
-- **Battery life isn't measured yet,** and there's no deep sleep: the screen
-  turns off after 2 minutes but Wi-Fi stays on. Expect to charge it often,
-  or keep it on USB. The battery level is an estimate from the voltage.
+- **Battery life is short:** about 3½ hours on 0.12. There's no deep sleep
+  yet (it's coming in 0.13): the screen turns off after 2 minutes but Wi-Fi
+  stays on, and the board's second chip never sleeps until you
+  [put it to sleep](BATTERY.md#put-the-second-chip-to-sleep). See
+  [Battery life](BATTERY.md) for the tests. The battery level is an
+  estimate from the voltage.
 - **Echo volume is heard 1 to 2 s late:** Alexa Media Player sends it
   through Amazon. It's quicker when Spotify plays on the Echo. Without the
   Alexa Media Player changes above, the volume also shows about 5 s late

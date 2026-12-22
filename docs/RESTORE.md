@@ -12,7 +12,7 @@ The knob has two chips:
 | Chip | Does | This project |
 | --- | --- | --- |
 | ESP32-S3 (16 MB flash) | The screen, dial, touch, Wi-Fi: everything you see | **Replaced** with this project's firmware |
-| ESP32 (4 MB flash) | The factory firmware's Bluetooth audio ("TAIJI_KNOB_AUDIO") and DAC | **Not touched** |
+| ESP32 (4 MB flash) | The factory firmware's Bluetooth audio ("TAIJI_KNOB_AUDIO") and DAC | **Not touched**, unless you [put it to sleep](BATTERY.md#put-the-second-chip-to-sleep) to save battery |
 
 The USB-C port connects to one chip or the other depending on which way
 round the plug is: flipping it switches chips. Every command below must
@@ -53,9 +53,8 @@ exact factory image (app, settings and all), and there's no official
 download of GUITION's factory firmware to fall back on. If 921600 baud
 fails, use 460800 or 115200.
 
-Optional: back up the second chip too, by flipping the plug and running
-the same command with `--chip esp32`, `0x400000` (4 MB) and another file
-name. This project never writes to it, so this is only for peace of mind.
+The second chip has its own backup, which you need before putting it to
+sleep: see [Battery life](BATTERY.md#put-the-second-chip-to-sleep).
 
 ## 2. Go back to the factory firmware
 

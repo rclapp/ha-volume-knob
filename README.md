@@ -55,6 +55,30 @@ flowchart LR
 See [How it works](docs/HOW_IT_WORKS.md) for the details, and its
 **Limits** section before you buy.
 
+## Two chips, one USB port
+
+The knob has **two separate chips** behind its one USB-C port, and **which
+way up you plug the cable in decides which chip the computer talks to**.
+That's how the board is built, not a fault:
+
+| Chip | What it does | How it's updated |
+| --- | --- | --- |
+| **ESP32-S3** | Everything you see: screen, dial, touch, Wi-Fi | USB the first time, then over Wi-Fi |
+| **ESP32** | The factory Bluetooth audio, unused here | Only over USB, with the plug the other way up |
+
+If a computer finds the wrong chip, unplug, turn the USB-C plug over and
+try again. Use a USB-A to USB-C cable; C-to-C cables often don't work.
+
+> [!IMPORTANT]
+> **Battery life is poor until the second chip is put to sleep.** As
+> shipped it never stops running. A charge lasts about 3½ hours on the
+> current release (0.12), and even with deep sleep, coming in 0.13, only
+> about a night. The main chip can't switch the second one off or update
+> it, so it's a one-time step over USB:
+> [Put the second chip to sleep](docs/BATTERY.md#put-the-second-chip-to-sleep).
+> On USB power you can skip it. We're still measuring how much it helps;
+> the numbers will be in [Battery life](docs/BATTERY.md).
+
 ## Install
 
 ### 1. Flash the knob
@@ -63,8 +87,8 @@ See [How it works](docs/HOW_IT_WORKS.md) for the details, and its
 > **Back up the factory firmware first.** It takes two minutes with
 > esptool and is the only exact way back: see
 > [Backing up and restoring](docs/RESTORE.md). The knob can't be bricked by
-> this firmware, and it doesn't touch the knob's second (Bluetooth audio)
-> chip.
+> this firmware, and it doesn't touch the knob's
+> [second chip](#two-chips-one-usb-port).
 
 1. Plug the knob into a computer with USB-C and open the
    [**project site**](https://rclapp.github.io/ha-volume-knob/#try-it) in
@@ -194,6 +218,8 @@ How Echos handle volume, and what the blueprint does about it:
   screens, requirements and limits.
 - [Security](docs/SECURITY.md): what the knob exposes and how to lock it
   down.
+- [Battery life](docs/BATTERY.md): our tests, and putting the second chip
+  to sleep.
 - [Backing up and restoring](docs/RESTORE.md): factory backup, going back,
   and recovering a knob that won't start.
 - [Firmware](esphome/README.md): building, flashing and updating.

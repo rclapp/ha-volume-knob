@@ -91,6 +91,7 @@ async def calls(hass, request):
             "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
             "message": ("esphome", "volume_knob_show_message"),
+            "types": ("esphome", "volume_knob_show_speaker_types"),
             "join": ("media_player", "join"),
             "favorites": ("esphome", "volume_knob_show_favorites"),
             "play_media": ("media_player", "play_media"),
@@ -823,8 +824,54 @@ async def test_song_and_volume_from_spotify_on_wiim_by_its_id(hass, calls):
     assert volume_calls(calls) == [(("media_player.spotify",), 0.42)]
 
 
+def kitchen(hass, state="idle", **attrs):
+    hass.states.async_set(
+        "media_player.kitchen", state, {"volume_level": 0.3, "friendly_name": "Kitchen", **attrs}
+    )
+
+
+async def test_move_a_paused_spotify_song_and_start_it(hass, calls):
+    kitchen(hass)
+    spotify(hass, state="paused", devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert calls["select_source"][0].data["source"] == "Kitchen"
+    assert calls["play"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+async def test_move_paused_just_after_the_old_speaker(hass, calls):
+    """The old speaker can still say "playing" the same song for a moment."""
+    kitchen(hass)
+    hass.states.async_set("media_player.office", "playing", {"media_title": "Song"})
+    spotify(hass, state="paused", devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+
+
+async def test_move_paused_already_here_starts_it(hass, calls):
+    kitchen(hass)
+    spotify(hass, state="paused", source="Kitchen")
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert calls["select_source"] == [] and len(calls["play"]) == 1
+
+
+async def test_move_paused_spotify_leaves_other_music_alone(hass, calls):
+    kitchen(hass)
+    hass.states.async_set("media_player.office", "playing", {"media_title": "Radio"})
+    spotify(hass, state="paused", devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Can't move this music"]
+    assert calls["select_source"] == [] and calls["play"] == []
+
+
+async def test_move_paused_that_never_arrives_doesnt_start_the_old_speaker(hass, calls):
+    kitchen(hass)
+    spotify(hass, state="paused", devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    hass.services.async_remove("media_player", "select_source")
+    async_mock_service(hass, "media_player", "select_source")  # Spotify ignores it
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Couldn't move to Kitchen"]
+    assert calls["play"] == []
+
+
 async def test_move_nothing_playing(hass, calls):
-    spotify(hass, state="paused")
+    spotify(hass, state="idle")
     hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
     assert await move_to(hass, calls, "media_player.kitchen") == ["Nothing playing"]
     assert calls["select_source"] == [] and calls["join"] == []
@@ -1128,3 +1175,61 @@ async def test_spotify_on_an_echo_uses_echo_levels(hass, calls):
     await hass.async_block_till_done()
     await knob(hass, "rotate", steps=1, turn_base=40, turn_total=1)
     assert volume_calls(calls) == [(("media_player.spotify",), 0.43)]  # 12 + 1 = 13 of 30
+
+
+def add_speaker(hass, entity_id, domain, model):
+    """Give a player the integration and device model it would really have."""
+    entry = MockConfigEntry(domain=domain)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(domain, entity_id)}, model=model
+    )
+    state = hass.states.get(entity_id)
+    hass.states.async_remove(entity_id)
+    er.async_get(hass).async_get_or_create(
+        "media_player",
+        domain,
+        entity_id,
+        suggested_object_id=entity_id.split(".")[1],
+        config_entry=entry,
+        device_id=device.id,
+    )
+    hass.states.async_set(entity_id, state.state, state.attributes)
+
+
+@pytest.mark.parametrize(
+    ("speakers", "expected"),
+    [
+        (
+            [("alexa_media", "Speaker Group"), ("wiim", "WiiM Mini"), ("alexa_media", "Echo Studio")],
+            "Alexa group · 4 speakers|WiiM Mini|Alexa · Echo Studio",
+        ),
+        (
+            [("alexa_media", "Stereo/Subwoofer Pair"), ("wiim", None), ("sonos", "Era 100")],
+            "Alexa stereo pair|WiiM|Sonos · Era 100",
+        ),
+        (
+            [("other", None), ("linkplay", "Arylic | S50"), ("other", "A model name that is far too long")],
+            "Speaker group · 4 speakers|Arylic / S50|A model name that is far to...",
+        ),
+    ],
+)
+async def test_speaker_types(hass, calls, speakers, expected):
+    """The speaker cards say what each speaker is, in the order of the list."""
+    for entity_id, (domain, model) in zip(TARGETS, speakers):
+        add_speaker(hass, entity_id, domain, model)
+    await knob(hass, "speaker_types")
+    assert [c.data["types"] for c in calls["types"]] == [expected]
+
+
+async def test_speaker_types_without_a_device(hass, calls):
+    """Speakers with no integration or model still get a label."""
+    await knob(hass, "speaker_types")
+    assert calls["types"][0].data["types"] == "Speaker group · 4 speakers|Speaker|Speaker"
+
+
+async def test_types_are_only_sent_when_asked(hass, calls):
+    """An older knob has no such action, so it must never be called for it."""
+    await knob(hass, "refresh")
+    await knob(hass, "next_target")
+    assert calls["types"] == []

@@ -572,10 +572,22 @@ actions:
                    'supported_features') | map('int', 0)
                    | map('bitwise_and', join) | select('==', join) | list
                    | count == ends | count }}
+              # A paused Spotify song is brought here and started, unless
+              # other music plays. A speaker can say "playing" for a moment
+              # after Spotify paused; that is still the same song.
+              spotify_paused: >-
+                {% set song = state_attr(playback, 'media_title') %}
+                {% set other = volume_players + ([moving_from] if moving_from else []) %}
+                {{ is_state(playback, 'paused') and song is string and song != ''
+                   and state_attr(playback, 'source_list') is not none
+                   and other | select('is_state', 'playing')
+                       | map('state_attr', 'media_title')
+                       | reject('eq', song) | list | count == 0 }}
               move: >-
                 {% if spotify_on and spotify_here %}already
                 {% elif spotify_on and spotify_device %}spotify
-                {% elif spotify_on %}not_in_spotify
+                {% elif spotify_paused and (spotify_here or spotify_device) %}resume
+                {% elif spotify_on or spotify_paused %}not_in_spotify
                 {% elif here_playing %}already
                 {% elif can_join %}join
                 {% elif moving_from %}cannot
@@ -583,6 +595,7 @@ actions:
               message: >-
                 {{ {'already': 'Already playing here',
                     'spotify': 'Moved to ' ~ dest_name,
+                    'resume': 'Moved to ' ~ dest_name,
                     'not_in_spotify': dest_name ~ " isn't in Spotify",
                     'join': 'Now also on ' ~ dest_name,
                     'cannot': "Can't move this music",
@@ -596,6 +609,44 @@ actions:
                       entity_id: "{{ playback }}"
                     data:
                       source: "{{ spotify_device }}"
+              - conditions: "{{ move | trim == 'resume' }}"
+                sequence:
+                  - if:
+                      - condition: template
+                        value_template: "{{ not spotify_here }}"
+                    then:
+                      - action: media_player.select_source
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ playback }}"
+                        data:
+                          source: "{{ spotify_device }}"
+                      # Only start once Spotify is really there, or the old
+                      # speaker would play.
+                      - repeat:
+                          while:
+                            - condition: template
+                              value_template: >-
+                                {{ repeat.index <= 4
+                                   and (state_attr(playback, 'source') or '') | lower
+                                       not in [dest_name | lower, spotify_ids.get(target)] }}
+                          sequence:
+                            - delay:
+                                milliseconds: 700
+                            - action: homeassistant.update_entity
+                              continue_on_error: true
+                              target:
+                                entity_id: "{{ playback }}"
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {{ (state_attr(playback, 'source') or '') | lower
+                             in [dest_name | lower, spotify_ids.get(target)] }}
+                    then:
+                      - action: media_player.media_play
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ playback }}"
               - conditions: "{{ move | trim == 'join' }}"
                 sequence:
                   - action: media_player.join
@@ -611,7 +662,11 @@ actions:
               - action: "esphome.{{ node }}_show_message"
                 continue_on_error: true
                 data:
-                  message: "{{ message }}"
+                  message: >-
+                    {% set there = (state_attr(playback, 'source') or '') | lower
+                                   in [dest_name | lower, spotify_ids.get(target)] %}
+                    {{ "Couldn't move to " ~ dest_name
+                       if move | trim == 'resume' and not there else message }}
       - alias: "Favorites (knob 0.12+): send the list, or play one"
         conditions:
           - condition: template
@@ -778,6 +833,53 @@ actions:
             else:
               - *favorites_steps
       # long_press: knobs before 0.12, where a hold changed speaker.
+      - alias: "Speaker cards (knob 0.13+): say what kind each speaker is"
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ knob_action == 'speaker_types' and node | string | length > 0 }}
+        sequence:
+          - action: "esphome.{{ node }}_show_speaker_types"
+            continue_on_error: true
+            data:
+              # "WiiM Mini|Alexa group · 4 speakers|...", in the order of the
+              # speakers above.
+              types: >-
+                {% set brands = {'sonos': 'Sonos', 'cast': 'Google Cast',
+                   'apple_tv': 'AirPlay', 'heos': 'HEOS', 'bluesound': 'Bluesound',
+                   'music_assistant': 'Music Assistant', 'squeezebox': 'Squeezebox',
+                   'yamaha_musiccast': 'MusicCast', 'bang_olufsen': 'Bang & Olufsen',
+                   'bose': 'Bose', 'soundtouch': 'Bose SoundTouch', 'snapcast': 'Snapcast',
+                   'dlna_dmr': 'DLNA', 'spotify': 'Spotify'} %}
+                {% set ns = namespace(out=[]) %}
+                {% for t in targets %}
+                  {% set entry = config_entry_id(t) %}
+                  {% set kind = config_entry_attr(entry, 'domain') if entry else '' %}
+                  {% set model = (device_attr(t, 'model') or '') | string %}
+                  {% set alexa = kind == 'alexa_media' or state_attr(t, 'last_called') is not none %}
+                  {% set m = state_attr(t, 'speaker_group_members') %}
+                  {% set m = m if m is list else state_attr(t, 'entity_id') %}
+                  {% set n = m | count if m is list else 0 %}
+                  {% if n > 0 and 'stereo' in model | lower %}
+                    {% set label = ('Alexa' if alexa else 'Speaker') ~ ' stereo pair' %}
+                  {% elif n > 0 %}
+                    {% set label = ('Alexa' if alexa else 'Speaker') ~ ' group · ' ~ n
+                                   ~ (' speaker' if n == 1 else ' speakers') %}
+                  {% elif alexa %}
+                    {% set label = 'Alexa' ~ (' · ' ~ model if model else '') %}
+                  {% elif kind in ['wiim', 'linkplay'] %}
+                    {% set label = model if 'wiim' in model | lower or kind == 'linkplay' and model
+                                   else 'WiiM' %}
+                  {% elif kind in brands %}
+                    {% set label = brands[kind] ~ (' · ' ~ model
+                                   if model and brands[kind] | lower not in model | lower else '') %}
+                  {% else %}
+                    {% set label = model or 'Speaker' %}
+                  {% endif %}
+                  {% set label = label | replace('|', '/') | trim %}
+                  {% set ns.out = ns.out + [label[:27] ~ '...' if label | length > 30 else label] %}
+                {% endfor %}
+                {{ ns.out | join('|') }}
       - alias: "Long press or swipe: choose another speaker or group"
         conditions:
           - condition: template

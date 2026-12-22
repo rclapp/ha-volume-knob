@@ -88,6 +88,7 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `favorites` | | Swipe up, from 0.12 | Sends the Favorites names with `show_favorites` |
 | `play_favorite` | `index`, from 0, and `name` from 0.13 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
 | `select_target` | `index`, from 0 | Tap a speaker in the list, before 0.12 | That speaker or group |
+| `speaker_types` | | The speaker list is new to the knob, from 0.13 | Answers with `show_speaker_types` (`types`, as `a\|b\|c`), for the speaker cards |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
 After every change, and whenever a watched player changes, the blueprint
@@ -103,7 +104,7 @@ Favorites with no answer in 5 s says "Couldn't load favorites".
 
 **Moving the music** (`move_here`): if Spotify plays somewhere else and
 lists the selected speaker as a device (matched by name, without case),
-Spotify moves there. A WiiM that hasn't played Spotify lately is often listed
+Spotify moves there; a paused song is started there too. A WiiM that hasn't played Spotify lately is often listed
 by a 40-digit code, its Spotify ID, instead of its name; the blueprint works
 that code out from the WiiM's own ID (WiiM or LinkPlay integration), so it is
 matched too. Other music on a speaker that can group (a WiiM) is

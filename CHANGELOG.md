@@ -1,0 +1,55 @@
+# What's new
+
+New firmware shows up in Home Assistant under **Settings → System →
+Updates**. The blueprint is updated separately: **Settings → Automations &
+scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
+
+## 1.0.0
+
+**Re-import the blueprint with this one.** The new features need both.
+
+### New
+
+- **Pick a speaker from cards.** Tap the speaker's name and turn. Rest on a
+  card to select it, or hold to bring the music along.
+- **Jump to a spot in the song.** Tap the progress bar, turn to the time you
+  want and stop.
+- **Sleep timer.** Hold the clock and pick 5 to 120 minutes. The music fades
+  out, stops, and the volume goes back to where it was.
+- **Big album art.** The cover fills the screen while music plays. Turning
+  and swiping work right on it.
+- **Deep sleep on battery** after 15 minutes idle (Settings → Display &
+  power). A turn, a touch or plugging it in wakes it.
+- **Low battery warning,** and the knob turns itself off before the battery
+  is too empty.
+- **Put the second chip to sleep from the browser.** The board has a second
+  chip that never stops running. If you use the knob on battery, do
+  [this once](docs/BATTERY.md#put-the-second-chip-to-sleep).
+
+### Better
+
+- Moving music with a hold tries again when Spotify refuses the first time.
+- Taps react at once, and a quick tap no longer gets lost while the screen
+  redraws.
+- Vibration is softer, with three strengths.
+- Going back to a speaker or a recent song shows its cover right away.
+- The knob looks for a stronger access point when its signal gets weak.
+- The install page tells you when the USB plug is the wrong way up.
+
+### Fixed
+
+- An Echo's old song could show on a speaker that wasn't playing it.
+- A favorite could play the one next to it when Spotify reordered the list.
+
+## 0.12.0
+
+- Hold to move the music to the selected speaker.
+- Favorites: your own list and your Spotify playlists.
+- One click is one volume level on an Echo.
+- Two light ticks and "Charging" when you plug it in.
+
+## 0.11.0
+
+- Battery meter, a Display page and a vibration switch for each action.
+- Play and pause animate as soon as you tap.
+- Fast turns no longer lose clicks.

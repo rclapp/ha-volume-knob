@@ -21,12 +21,14 @@ in the blueprint, not the firmware.
 | --- | --- |
 | `esphome/volume-knob.yaml` | The firmware (ESPHome 2026.12, LVGL 9). Shared: no secrets. |
 | `esphome/knob_logic.h` | Pure C++ logic (gestures, tap zones, settings rows, battery, colors). No ESPHome/LVGL calls. |
-| `esphome/knob_theme.h`, `knob_wifi.h` | Thin LVGL / ESP-IDF wrappers. |
+| `esphome/knob_*.h` (the rest) | Thin LVGL / ESP-IDF wrappers: dial, touch, art, sleep, network, theme, Wi-Fi. |
+| `second-chip/` | The program that puts the board's second chip to sleep, its installer manifest, and a backup script. |
+| `CHANGELOG.md` | What changed in each release. Say when the blueprint must be re-imported. |
 | `esphome/volume-knob-hwcheck.yaml` | Hardware test build. |
 | `blueprints/automation/volume_knob.yaml` | The blueprint. |
 | `tests/test_volume_knob.py` | Blueprint tests on Home Assistant's real automation engine. |
 | `tests/native/test_knob_logic.cpp` | C++ unit tests for `knob_logic.h`, built and run by `tests/test_firmware_logic.py`. |
-| `site/index.html` | The GitHub Pages blog post (static; deployed by `.github/workflows/pages.yml`). |
+| `site/index.html` | The project site and browser installer (static; deployed by `.github/workflows/pages.yml`). |
 | `docs/` | How it works, security, restore, development plan, reviews. |
 
 ## Commands

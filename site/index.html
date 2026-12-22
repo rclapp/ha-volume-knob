@@ -64,7 +64,14 @@
   .btn.primary { background: var(--accent); color: #111; }
   .btn.ghost { border: 1px solid var(--line); color: var(--text); }
   button.btn { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
-  .install { margin: 1.2rem 0; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem 1.3rem; margin: 1.2rem 0; }
+  .step h3 { margin: 0 0 .4rem; }
+  .step p { margin: .5rem 0; }
+  .step label { display: flex; gap: .6rem; align-items: flex-start; margin: .9rem 0; font-size: .95rem; color: #d6d6d6; }
+  .step input { margin-top: .4rem; accent-color: var(--accent); }
+  .step button:disabled { opacity: .4; cursor: default; }
+  .plug { border-left: 3px solid var(--accent); padding: .3rem 0 .3rem .9rem; margin: 1rem 0 0; color: var(--text); }
+  .plug[hidden] { display: none; }
   footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; text-align: center; padding: 2rem 1.5rem 3rem; }
   @media (max-width: 760px) {
     header.hero { grid-template-columns: 1fr; padding-top: 3rem; gap: 2rem; }
@@ -83,6 +90,10 @@
     <p class="dek">I turned a little round-screen knob from AliExpress into a
     volume remote for the whole house, using Home Assistant and Claude Code.
     It shows album art, has a couple of clocks, and it's all open source.</p>
+    <div class="cta">
+      <a class="btn primary" href="#try-it">Install it</a>
+      <a class="btn ghost" href="https://github.com/rclapp/ha-volume-knob">GitHub</a>
+    </div>
     <div class="byline">Ryan Clapp · built with Claude Code</div>
   </div>
   <!-- A mock-up of the knob's main screen. -->
@@ -204,8 +215,8 @@ blueprint.</p>
 the knob what to put on the screen (speaker name, volume, song, album art).
 The nice part is that supporting a new kind of speaker never means
 reflashing the knob. It also means the blueprint can be tested on Home
-Assistant's own engine: there are now 61 blueprint tests, plus a few
-thousand checks on the knob's own logic, and they all run on every
+Assistant's own engine: there are now more than 150 blueprint tests,
+plus a few thousand checks on the knob's own logic, and they all run on every
 change.</p>
 
 <h2>How it came together</h2>
@@ -233,6 +244,11 @@ change.</p>
   when the screen turns off, dimming at night), a little wave that moves
   while music plays, play and pause animations, swipes that work on the
   clock, and a Vibration page with a switch for each action.</li>
+  <li><b>Moving the music (0.12).</b> Hold the knob and the music follows
+  you to the speaker you picked. Swipe up for your playlists.</li>
+  <li><b>1.0.</b> Speaker cards, jumping to a spot in the song, a sleep
+  timer on the clock, album art that fills the screen, and deep sleep so the
+  battery isn't flat every evening.</li>
 </ul>
 
 <h3>What I learned along the way</h3>
@@ -294,6 +310,11 @@ change.</p>
   harsh. We tried a few patterns on the knob itself, and the light tick
   the dial already used won. Taps and skips use it now, and each action can
   be switched off.</li>
+  <li>The battery had a second mouth to feed. With the main chip in deep
+  sleep the knob still lost over 10% an hour. The board's other chip, which
+  only runs the factory Bluetooth audio, never stops, and the main chip has
+  no way to turn it off. The fix is a tiny program that puts it to sleep for
+  good. It's step 2 below.</li>
 </ul>
 
 <h2>Building it with Claude Code</h2>
@@ -333,22 +354,88 @@ project, downloaded over HTTPS.)</p>
   also has its own unit tests now.</li>
 </ul>
 
-<h2>Try it</h2>
-<ol>
-  <li>Back up the factory firmware first. It only takes
-  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">a couple of minutes</a>.</li>
-  <li>Plug the knob into your computer with USB-C and click <b>Install</b>
-  below (you'll need Chrome or Edge). It asks for your Wi-Fi at the end.</li>
-  <li>Home Assistant will find the knob. Click <b>Add</b>, then import the
-  <a href="https://github.com/rclapp/ha-volume-knob#install">blueprint</a>.</li>
-</ol>
-<p class="install">
+<h2 id="try-it">Try it</h2>
+<p>You need Chrome or Edge on a computer, and a USB-A to USB-C cable (cables
+with USB-C on both ends often don't work with this knob).</p>
+<p>The knob has two chips behind its one USB port, and <strong>which way up
+you plug in the USB-C end decides which one the computer sees</strong>. You
+don't have to work out which is which. Click the button, and if the plug is
+the wrong way up this page tells you to turn it over.</p>
+
+<div class="step" data-chip="main">
+  <h3>Step 1. Install the knob</h3>
+  <p>It takes a couple of minutes and asks for your Wi-Fi at the end. In the
+  list that pops up, pick the knob's port.</p>
   <esp-web-install-button manifest="firmware/volume-knob.manifest.json">
-    <button slot="activate" class="btn primary">Install</button>
+    <button slot="activate" class="btn primary">Install the knob</button>
     <span slot="unsupported">Your browser can't install over USB. Use Chrome or Edge on a computer.</span>
     <span slot="not-allowed">Installing needs this page over HTTPS.</span>
   </esp-web-install-button>
-</p>
+  <p class="plug" role="status" hidden></p>
+</div>
+
+<div class="step" data-chip="second">
+  <h3>Step 2. Using it on battery? Put the second chip to sleep</h3>
+  <p>The second chip runs the factory Bluetooth audio, which this project
+  doesn't use, and it drains the battery day and night. Turn the plug over
+  and do this once. You can skip it if the knob stays on USB power.</p>
+  <label><input type="checkbox" id="no-audio"> <span>I don't need the factory
+  Bluetooth audio, or I've
+  <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/BATTERY.md#from-the-command-line-with-a-backup">backed
+  it up</a>. There's no download to get it back.</span></label>
+  <esp-web-install-button manifest="firmware/second-chip.manifest.json">
+    <button slot="activate" class="btn primary" id="sleep-button" disabled>Put the second chip to sleep</button>
+    <span slot="unsupported">Your browser can't install over USB. Use Chrome or Edge on a computer.</span>
+    <span slot="not-allowed">Installing needs this page over HTTPS.</span>
+  </esp-web-install-button>
+  <p class="plug" role="status" hidden></p>
+</div>
+
+<div class="step">
+  <h3>Step 3. Connect it to your speakers</h3>
+  <p>Home Assistant will find the knob. Click <b>Add</b>, then
+  <a href="https://github.com/rclapp/ha-volume-knob#3-create-a-helper">make a
+  helper and import the blueprint</a>. That's where you choose your speakers.</p>
+</div>
+
+<script>
+// The knob's two chips have different USB ids, so the page can tell which way
+// up the plug is before anything is installed. The installer asks the browser
+// for a port through navigator.serial.requestPort: check the port on its way
+// through, and hand back nothing when it's the wrong chip (the installer then
+// stops). It also checks the chip itself before writing.
+(() => {
+  const ESPRESSIF = 0x303a;                              // the main chip's own USB
+  const ADAPTERS = [0x1a86, 0x10c4, 0x0403];             // the second chip's serial adapter
+  const box = document.getElementById('no-audio');
+  const sleepButton = document.getElementById('sleep-button');
+  const sync = () => { sleepButton.disabled = !box.checked; };
+  box.addEventListener('change', sync);
+  sync();
+  if (!('serial' in navigator)) return;
+
+  let step = null;
+  document.querySelectorAll('.step[data-chip]').forEach((el) =>
+    el.addEventListener('click', () => { step = el; }, true));
+
+  const ask = navigator.serial.requestPort.bind(navigator.serial);
+  navigator.serial.requestPort = async (options) => {
+    const from = step;
+    if (!from) return ask(options);
+    const note = from.querySelector('.plug');
+    note.hidden = true;
+    const port = await ask({ filters: [ESPRESSIF, ...ADAPTERS].map((usbVendorId) => ({ usbVendorId })) });
+    const found = port.getInfo().usbVendorId === ESPRESSIF ? 'main' : 'second';
+    if (found === from.dataset.chip) return port;
+    note.textContent = found === 'second'
+      ? 'The plug is the other way up: this is the second chip. Unplug it, turn the USB-C plug over, plug it back in and click again.'
+      : 'The plug is still the way up for step 1. Unplug it, turn the USB-C plug over, plug it back in and click again.';
+    note.hidden = false;
+    return undefined;
+  };
+})();
+</script>
+
 <p>When there's a new version, it shows up in Home Assistant like any other
 update. Click <b>Install</b> there and you're done. No USB cable, no ESPHome
 Builder.</p>
@@ -364,7 +451,8 @@ Builder.</p>
   <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/SECURITY.md">security notes</a>
   go into the details.</p>
   <p><strong>Can I go back?</strong> Yes. Back up the factory firmware
-  before you start. Installing firmware can't brick an ESP32-S3, and
+  before you start if you might want it: nobody publishes a copy to download.
+  Installing firmware can't brick an ESP32-S3, and
   <a href="https://github.com/rclapp/ha-volume-knob/blob/main/docs/RESTORE.md">the restore guide</a>
   walks through backing up, going back, and recovering if something goes
   wrong.</p>
@@ -377,22 +465,25 @@ Builder.</p>
   <tr><td>Tap the art</td><td>Play or pause</td></tr>
   <tr><td>Tap an edge</td><td>Skip back or forward</td></tr>
   <tr><td>Swipe sideways</td><td>Next speaker or group</td></tr>
+  <tr><td>Tap the speaker's name</td><td>Cards for every speaker: turn, and rest on one to pick it</td></tr>
+  <tr><td>Tap the progress bar</td><td>Jump to a spot in the song</td></tr>
   <tr><td>Hold</td><td>Move the music to that speaker</td></tr>
   <tr><td>Swipe up</td><td>Favorites: your list and Spotify playlists, played on that speaker</td></tr>
-  <tr><td>Swipe down</td><td>Settings: brightness, vibration, display (clock face, screen-off time, dim at night), power saver, accent color, About</td></tr>
-  <tr><td>Leave it alone</td><td>A clock (analog or digital), then the screen sleeps</td></tr>
+  <tr><td>Swipe down</td><td>Settings: brightness, vibration, display and power, accent color, About</td></tr>
+  <tr><td>Leave it alone</td><td>Big album art, then a clock (analog or digital), then it sleeps</td></tr>
+  <tr><td>Hold the clock</td><td>A sleep timer that fades the music out</td></tr>
 </table>
 <p>It shows whatever's playing, whether that's Spotify, Amazon Music on an
 Echo, or anything on a WiiM.</p>
 
 <h2>What's next, and how you can help</h2>
 <ul>
-  <li><b>1.0.</b> Moving the music and Favorites shipped in 0.12. Once
-  testers find it stable, with battery numbers in, it'll be 1.0.</li>
-  <li><b>A knob per zone.</b> One knob upstairs and one downstairs, each
-  with its own list of speakers.</li>
-  <li><b>Battery life.</b> Deep sleep when it's left alone, protection when
-  the battery runs low, and real numbers for how long a charge lasts.</li>
+  <li><b>More than one Spotify account.</b> Pick whose playlists you see,
+  while the volume and skips follow whoever's music is playing.</li>
+  <li><b>Grouping speakers from the knob.</b> Add a WiiM to the one that's
+  playing, or take it out again.</li>
+  <li><b>A knob per zone.</b> One upstairs and one downstairs, each with its
+  own list of speakers.</li>
 </ul>
 <p>If you have other speakers (Sonos, Cast, Music Assistant) or a different
 knob, I'd really like to hear how it goes. Bug reports, battery numbers and

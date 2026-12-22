@@ -5,7 +5,9 @@ speakers and speaker groups: WiiM, Alexa (Echo), Sonos, Cast or any other
 Home Assistant media player. It shows what's playing, with album art, and
 an idle clock when nothing is.
 
-**[Read the story of how it was built →](https://rclapp.github.io/ha-volume-knob/)**
+**[Install it from your browser →](https://rclapp.github.io/ha-volume-knob/#try-it)** ·
+[How it was built](https://rclapp.github.io/ha-volume-knob/) ·
+[What's new](CHANGELOG.md)
 
 > **Focus:** built and tested with **Home Assistant**, **WiiM** and
 > **Alexa (Echo)** speakers. Alexa isn't required: the knob controls Home
@@ -25,17 +27,24 @@ flowchart LR
   the same amount, so the balance between them is kept.
 - **Tap** the album art to play or pause; tap the left or right edge to
   skip. Each gives a light tick (two for a skip).
-- **Swipe** left or right to pick a speaker or group.
+- **Tap the speaker's name** and turn the dial to pick a speaker or group;
+  stop on one to select it. Or **swipe** left or right for the next one.
 - **Hold** to move the music to it (with a click): Spotify moves to the
   speaker, and other music on a WiiM is added to another WiiM. The knob
   says what happened, for example "Moved to Echo Studio".
+- **Tap the bar under the album art** (or the song's title) to pick a spot
+  in the song: turn to 1:30, stop, and it plays from there.
+- **Hold the clock** for a sleep timer: the music fades out and stops.
 - **Swipe up** for Favorites: your own list, then your Spotify playlists.
   Turn or drag to choose, tap to play it on the selected speaker, swipe
   down to go back.
-- **Swipe down** for settings: brightness, vibration (on or off for the
-  dial, play / pause, skips, swipes and hold), display (clock face, when
-  the screen turns off, dim at night), power saver (lets the Wi-Fi radio
-  sleep between messages), accent color (a touch color ring), and About.
+- **Swipe down** for settings: brightness, vibration (strength, and on or
+  off for each action), display & power (clock face, when the screen turns
+  off, dim at night, when the knob sleeps, power saver), sleep timer, accent
+  color (a touch color ring), and About.
+- **Leave it alone** and the album art fills the screen, then a clock, then
+  the screen turns off. On battery the knob then goes to sleep; a turn or a
+  touch wakes it.
 - **Battery** shows at the top of the screen, and in Home Assistant.
   Plugging in gives two light ticks and "Charging".
 - **The screen** shows the selected speaker, its volume while you turn, and
@@ -47,7 +56,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **The knob** | GUITION **JC3636K518C-I-YR1** (with built-in battery), sold on AliExpress as "1.85-inch knob screen ESP32-S3 development board", about $49 delivered to the US (December 2026). The same board is sold as the Waveshare ESP32-S3-Knob-Touch-LCD-1.8. |
-| **A cable** | USB-A to USB-C, for the first install. |
+| **A cable** | USB-A to USB-C, for the first install. Cables with USB-C on both ends often don't work with this knob. |
 | **A computer** | With Chrome or Edge, for the first install over USB. |
 | **Home Assistant** | 2025.4 or later, with the ESPHome integration. No add-ons needed. |
 | **Speakers** | Any `media_player` that supports setting the volume. Alexa speaker groups need [Alexa Media Player](https://github.com/alandtse/alexa_media_player). |
@@ -66,39 +75,37 @@ That's how the board is built, not a fault:
 | **ESP32-S3** | Everything you see: screen, dial, touch, Wi-Fi | USB the first time, then over Wi-Fi |
 | **ESP32** | The factory Bluetooth audio, unused here | Only over USB, with the plug the other way up |
 
-If a computer finds the wrong chip, unplug, turn the USB-C plug over and
-try again. Use a USB-A to USB-C cable; C-to-C cables often don't work.
+The [install page](https://rclapp.github.io/ha-volume-knob/#try-it) checks
+which chip it's connected to and tells you when to turn the plug over.
 
 > [!IMPORTANT]
-> **Battery life is poor until the second chip is put to sleep.** As
-> shipped it never stops running. A charge lasts about 3½ hours on the
-> current release (0.12), and even with deep sleep, coming in 0.13, only
-> about a night. The main chip can't switch the second one off or update
-> it, so it's a one-time step over USB:
-> [Put the second chip to sleep](docs/BATTERY.md#put-the-second-chip-to-sleep).
-> On USB power you can skip it. We're still measuring how much it helps;
-> the numbers will be in [Battery life](docs/BATTERY.md).
+> **On battery? Put the second chip to sleep too.** As shipped it never
+> stops running, so even a sleeping knob lasts only about a night. The main
+> chip can't switch it off, so it's a one-time step over USB, with the plug
+> the other way up. It's step 2 on the install page. On USB power you can
+> skip it. See [Battery life](docs/BATTERY.md) for what we measured.
 
 ## Install
 
 ### 1. Flash the knob
 
-> [!IMPORTANT]
-> **Back up the factory firmware first.** It takes two minutes with
-> esptool and is the only exact way back: see
-> [Backing up and restoring](docs/RESTORE.md). The knob can't be bricked by
-> this firmware, and it doesn't touch the knob's
-> [second chip](#two-chips-one-usb-port).
-
-1. Plug the knob into a computer with USB-C and open the
-   [**project site**](https://rclapp.github.io/ha-volume-knob/#try-it) in
+1. Plug the knob into a computer and open the
+   [**install page**](https://rclapp.github.io/ha-volume-knob/#try-it) in
    Chrome or Edge.
-2. Click **Install**, pick the knob's port, and wait. If it doesn't find an
-   ESP32-S3, unplug, flip the USB-C plug over and try again.
+2. Click **Install the knob** and pick its port. If the plug is the wrong way
+   up, the page says so: turn it over and click again.
 3. When asked, pick your Wi-Fi network and enter its password; it goes
    straight to the knob.
 4. Home Assistant offers to add **Volume Knob** under **Settings → Devices
    & services**. Add it.
+5. Using it on battery? Turn the plug over and do step 2 on the page, **Put
+   the second chip to sleep**.
+
+> [!NOTE]
+> **Might you want the factory firmware back one day?** Then back up first:
+> nobody publishes a copy to download. It takes a few minutes with a command
+> line tool; see [Backing up and restoring](docs/RESTORE.md). Installing
+> can't brick the knob either way.
 
 (Prefer a file? `volume-knob.factory.bin` is at
 `https://rclapp.github.io/ha-volume-knob/firmware/volume-knob.factory.bin`,
@@ -110,6 +117,10 @@ New versions appear in Home Assistant as an update for the knob
 (**Settings → System → Updates**, or on the knob's device page). Click
 **Install**: the knob downloads the firmware from this project over HTTPS,
 checks it, and restarts. No USB, no ESPHome Builder.
+
+**Update the blueprint too** when the [release notes](CHANGELOG.md) say so:
+**Settings → Automations & scenes → Blueprints → Rotary volume knob → ⋮ →
+Re-import blueprint**. Your settings are kept.
 
 Nothing on your network can upload firmware to the knob; it only installs
 this project's releases. Want Home Assistant's connection to the knob
@@ -153,12 +164,12 @@ Open **Rotary volume knob** and choose:
 | Setting | What to pick |
 | --- | --- |
 | Knob | Your knob's ESPHome device. |
-| Speakers and groups | The players to control, in the order a hold or swipe steps through them. |
+| Speakers and groups | The players to control, in the order a swipe steps through them. |
 | Current target helper | The Text helper from step 3. |
 | Now playing player | The player whose song is shown, for example your Spotify player. |
 | Now playing source | **Always the player above** (default); **Follow the selected speaker**; or **Whatever is playing**, which picks up Amazon Music on an Echo or any source on a WiiM with no other setup. |
 | Volume per click | 2% by default. Echos always move one of their 30 levels per click, like a press of their own volume button (see [Echo volume](#echo-volume)). |
-| Favorites (knob 0.12+) | **My list, then my Spotify playlists** (default), or **Only my list**. Spotify's playlists come from the Now playing player when it's Spotify. |
+| Favorites | **My list, then my Spotify playlists** (default), or **Only my list**. Spotify's playlists come from the Now playing player when it's Spotify. |
 | My favorites | Optional. Your own favorites, shown first: each a `name` and what to `play`, either a Spotify link, a script (it gets `speaker` and `speakers`), or other media the speaker can play. For example `[{name: Morning jazz, play: "spotify:playlist:37i9dQZF1DXbITWG1ZJKYt"}, {name: Radio, play: script.my_radio}]`. |
 | Spotify volume | On by default. When Spotify is playing on the selected speaker, the knob turns Spotify's volume, as the Spotify app does: quicker on an Echo than through Alexa. |
 | Volume overrides | Optional. Set a speaker's volume through another entity, for example a WiiM's Alexa entity through its WiiM entity, which responds faster. |
@@ -229,6 +240,7 @@ How Echos handle volume, and what the blueprint does about it:
   screens, requirements and limits.
 - [Security](docs/SECURITY.md): what the knob exposes and how to lock it
   down.
+- [What's new](CHANGELOG.md): the changes in each release.
 - [Battery life](docs/BATTERY.md): our tests, and putting the second chip
   to sleep.
 - [Backing up and restoring](docs/RESTORE.md): factory backup, going back,

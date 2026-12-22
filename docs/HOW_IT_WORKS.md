@@ -80,19 +80,19 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `action` | Other data | Sent when | The blueprint |
 | --- | --- | --- | --- |
 | `rotate` | `steps`: clicks, negative to turn down | The dial turns (added up, at most every 200 ms) | Steps every speaker's volume |
-| `press` | `want` (0.13+): `play`, `pause` or empty | Tap on the album art | Play or pause, as `want` says; empty or missing toggles |
+| `press` | `want` (1.0+): `play`, `pause` or empty | Tap on the album art | Play or pause, as `want` says; empty or missing toggles |
 | `next_track` / `previous_track` | | Tap on the right / left edge | Skip |
 | `move_here` | | Hold 0.6 s (with a click), from 0.12 | Moves the music to the selected speaker, then answers with `show_message` |
 | `long_press` | | Hold, before 0.12 | Next speaker or group |
 | `next_target` / `previous_target` | | Swipe left / right | Next / previous speaker or group |
 | `favorites` | | Swipe up, from 0.12 | Sends the Favorites names with `show_favorites` |
-| `play_favorite` | `index`, from 0, and `name` from 0.13 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
-| `select_target` | `index`, from 0 | Tap a speaker in the list, before 0.12 | That speaker or group |
-| `speaker_types` | | The speaker list is new to the knob, from 0.13 | Answers with `show_speaker_types` (`types`, as `a\|b\|c`), for the speaker cards |
-| `progress` | | The knob wants the song's position, from 0.13 | Answers with `show_progress` (`title`, `position` and `duration` in seconds, `can_seek`) |
-| `seek` | `position` in seconds, `title` | A spot was picked in the song, from 0.13 | Jumps there, and plays if paused; nothing if the song has changed |
-| `sleep_stop` | `index` of the speaker the timer was set on | The sleep timer ended, from 0.13 | Fades out over about 20 s, stops the music, then puts the volume back |
-| `sleep_cancel` | | A touch or turn during that fade, from 0.13 | Puts the volume back and lets the music play on |
+| `play_favorite` | `index`, from 0, and `name` from 1.0 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
+| `select_target` | `index`, from 0 | Choosing a speaker card (1.0+), or a tap in the list before 0.12 | That speaker or group |
+| `speaker_types` | | The speaker list is new to the knob, from 1.0 | Answers with `show_speaker_types` (`types`, as `a\|b\|c`), for the speaker cards |
+| `progress` | | The knob wants the song's position, from 1.0 | Answers with `show_progress` (`title`, `position` and `duration` in seconds, `can_seek`) |
+| `seek` | `position` in seconds, `title` | A spot was picked in the song, from 1.0 | Jumps there, and plays if paused; nothing if the song has changed |
+| `sleep_stop` | `index` of the speaker the timer was set on | The sleep timer ended, from 1.0 | Fades out over about 20 s, stops the music, then puts the volume back |
+| `sleep_cancel` | | A touch or turn during that fade, from 1.0 | Puts the volume back and lets the music play on |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
 After every change, and whenever a watched player changes, the blueprint
@@ -108,20 +108,21 @@ Favorites with no answer in 5 s says "Couldn't load favorites".
 
 **Moving the music** (`move_here`): if Spotify plays somewhere else and
 lists the selected speaker as a device (matched by name, without case),
-Spotify moves there; a paused song is started there too. A WiiM that hasn't played Spotify lately is often listed
-by a 40-digit code, its Spotify ID, instead of its name; the blueprint works
-that code out from the WiiM's own ID (WiiM or LinkPlay integration), so it is
-matched too. Other music on a speaker that can group (a WiiM) is
+Spotify moves there; a paused song is started there too. If Spotify refuses
+or doesn't answer, the blueprint tries again before it gives up. A WiiM that
+hasn't played Spotify lately is often listed by a 40-digit code, its Spotify
+ID, instead of its name; the blueprint works that code out from the WiiM's
+own ID (WiiM or LinkPlay integration), so it is matched too. Other music on a speaker that can group (a WiiM) is
 joined with the selected speaker, so it plays on both. Otherwise the knob
-says why: "Already playing here", "X isn't in Spotify", "Can't move this
-music" or "Nothing playing".
+says why: "Already playing here", "X isn't in Spotify", "X hasn't answered yet",
+"Can't move this music" or "Nothing playing".
 
 **Favorites** (`play_favorite`): a Spotify link moves Spotify to the
 selected speaker first, waits up to 5 s for it to arrive, then plays; a
 script runs with `speaker` and `speakers`; other media plays on the
 speaker. The list is your own favorites, then up to 20 in all with your
 Spotify playlists, names shortened to fit. Spotify can reorder its list, so
-from 0.13 the knob also sends the name it showed and that name decides; if
+from 1.0 the knob also sends the name it showed and that name decides; if
 it's gone, the knob says "Favorite not found".
 
 ## Volume
@@ -217,32 +218,46 @@ sequenceDiagram
 | Screen | Shows | Gestures |
 | --- | --- | --- |
 | Main | Battery meter at the top (a bolt on USB power, red when low), volume arc, speaker name, a dot per speaker, album art, title (scrolls if long), artist. At the bottom, a swipe-up hint with a moving wave while music plays (a list icon otherwise), which becomes the volume number for 3 s while the volume changes. When paused, the art dims under a play symbol (a tap plays). Pausing pulses a pause symbol twice before the play symbol settles; playing pulses the play symbol once as the overlay clears. | All of the events above. Swipe down from the top for settings, swipe up for Favorites. |
+| Speakers | One card per speaker or group, with what it is (WiiM Mini, Alexa stereo pair) and a dot for each. | Tap the speaker's name on the main screen to open it. Turn to go through the cards; resting 1 s on one selects it, and the card stays 3 s more. A tap selects it and closes the cards. Hold to also move the music there. Swipe up or down, or leave it 4 s, to close it. |
 | Favorites | Your favorites and Spotify playlists, with "Plays on" and the selected speaker. | Turn or drag to choose, tap to play; swipe down from the title, or with the first row showing, to go back. |
-| Settings | Brightness, Vibration, Display, Power saver, Accent color, About. | Tap Power saver to flip it; tap Brightness and turn; tap Vibration, Display, Accent color or About to open them; swipe up to go back. |
-| Display | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night. | Tap a row to change it, or tap it and turn; swipe up to go back. |
+| Jump to | A counter for a spot in the song, such as 1:30 of 3:00. | Tap the progress bar under the album art, or the song's title. Turn to a spot and stop: after 1.5 s (or a tap) the music jumps there, once. A swipe leaves it alone. |
+| Sleep timer | Minutes until the music fades out and stops: off, or 5 to 120. | Hold the clock, or Settings → Sleep timer. Turn and stop, or tap. The minutes left show by the battery and on the clock. |
+| Settings | Brightness, Vibration, Display & power, Sleep timer, Accent color, About. | Tap Brightness and turn; tap the others to open them; swipe up to go back. |
+| Display & power | Clock face, Screen off (30 s, 1, 2, 5 or 10 min, or never), Dim at night, Knob sleeps (on battery), Power saver. | Tap a row to change it, or tap it and turn; swipe up to go back. |
 | Accent color | A hue ring around the edge with a preview in the middle. | Drag or tap the ring, or turn the dial; tap the middle to go back. |
 | About | Network, signal, IP address, battery, firmware, uptime, credits. | Tap or swipe up to go back. |
-| Clock | Analog or digital, with the date and the speaker's name and volume. | Any touch or turn goes back to the main screen and does nothing else. |
+| Clock | Analog or digital, with the date and the speaker's name and volume. | A tap or turn goes back to the main screen and does nothing else. A hold opens the sleep timer. |
 
-**Idle:** menus close after 15 s. The clock replaces the main screen after
-5 s idle when nothing is playing, or 30 s when something is; music starting
-brings the main screen back. The screen turns off after 2 minutes, or
-the time set under Settings → Display. The first touch or click on a dark
-screen only wakes it. The menu and clock times are substitutions at the
-top of the firmware config.
+**Idle:** menus close after 15 s. While music plays, the album art fills the
+screen after 15 s, with the volume ring around it and the song at the
+bottom; a turn changes the volume right there, a
+swipe changes the speaker straight away, and a tap brings the main screen back.
+The clock comes after 45 s, playing or not, and music starting brings the main
+screen back. The screen turns off after 2 min (Settings → Display & power). On the clock
+or a dark screen a tap or the first click only wakes it, but a swipe also counts.
+A swipe shows the next speaker's name at once, before Home Assistant answers.
+Pausing on the big album art keeps it open, with a pulsing pause sign. The
+menu, album art and clock times are substitutions at the top of the config.
+
+**Sleep on battery:** after 15 minutes idle (5, 15 or 30 minutes, 1 hour or
+never, under Settings → Display & power → Knob sleeps) the knob goes into deep
+sleep, with Wi-Fi off. A turn, a touch or USB power wakes it; it then takes a
+few seconds to reconnect. It doesn't sleep on USB power or while a sleep timer
+runs.
 
 **Dim at night** caps the backlight at 35% while Home Assistant's sun is
 below the horizon (`sun.sun`, elevation under -3 degrees). It doesn't
 change the brightness setting, so the screen is back to normal in the
 morning. Without the sun integration it does nothing.
 
-**Vibration** (Settings → Vibration) has a switch for each action: Dial (a
-light tick per detent), Play / pause (a tick), Skip track (two ticks),
-Swipe (a tick; off to start with) and Hold (a sharp click). Turning one on
-plays how it feels.
+**Vibration** (Settings → Vibration) has a switch for each action: Dial (per
+detent), Play / pause, Skip track (twice), Swipe (off to start with) and
+Hold. Turning one on plays how it feels. **Strength** is Light, Medium or
+Strong. It starts on Strong, for a knob on a table; Medium or Light suits one
+held in the hand.
 
-**Settings are kept across restarts:** brightness, vibration, clock
-face, screen-off time, dim at night, power saver and accent color.
+**Settings are kept across restarts:** brightness, vibration and its
+strength, clock face, screen-off time, dim at night, power saver and accent color.
 
 ## The firmware, inside
 
@@ -260,6 +275,13 @@ face, screen-off time, dim at night, power saver and accent color.
   sampled every millisecond by a hardware timer (`knob_dial.h`), because
   screen redraws can hold the main loop long enough to miss a pulse on a
   fast turn.
+- **Touch and vibration have their own task** (`knob_touch.h`), for the same
+  reason: a quick tap could come and go during a redraw. The task reads the
+  touch chip every 10 ms while a finger is down, queues each touch and lift
+  for the main loop, and plays a tap's vibration as the finger lifts.
+- **The last six covers stay in memory** (`knob_art.h`), so going back to a
+  speaker or a recent song doesn't load its cover again. They are gone after
+  deep sleep or a restart.
 - **While you turn,** the screen shows the volume the turn started from
   plus your clicks, and ignores what the speaker reports until 2.5 s after
   the last click. For a single speaker the knob's level is set exactly, so
@@ -288,6 +310,14 @@ how each stage was tested.
 | Internet for updates | The knob fetches updates from GitHub Pages over HTTPS | |
 | Building firmware (extra secure setup only) | About 2 GB of free memory; a computer, or a Home Assistant with 4 GB+ RAM | A Mac. A 2 GB Raspberry Pi CM4 running Home Assistant ran out of memory |
 
+### Sleep timer
+
+The knob counts down and stays awake meanwhile (the screen can be off). At
+the end Home Assistant fades the speaker the timer was set on down to a
+fifth over about 20 s, stops it, and then puts its volume back. A touch or a
+turn during the fade keeps the music on. Moving the music with a hold moves
+the timer too. Restarting the knob, or running its battery flat, loses it.
+
 ## Limits
 
 Known limits, roughly in order of how much you'd notice them:
@@ -295,12 +325,13 @@ Known limits, roughly in order of how much you'd notice them:
 - **Wi-Fi is weak in the metal case:** about −80 dBm a room away from the
   router. It works, but keep the knob within reasonable range. Power saver
   saves battery but can make a weak link less reliable.
-- **Battery life is short:** about 3½ hours on 0.12. There's no deep sleep
-  yet (it's coming in 0.13): the screen turns off after 2 minutes but Wi-Fi
-  stays on, and the board's second chip never sleeps until you
+- **Battery life depends on the second chip.** The knob sleeps after 15
+  minutes idle on battery, but the board's second chip never does until you
   [put it to sleep](BATTERY.md#put-the-second-chip-to-sleep). See
-  [Battery life](BATTERY.md) for the tests. The battery level is an
-  estimate from the voltage.
+  [Battery life](BATTERY.md) for the tests. The battery level is an estimate
+  from the voltage.
+- **Waking from sleep takes a few seconds,** because the knob has to rejoin
+  Wi-Fi and Home Assistant.
 - **Echo volume is heard 1 to 2 s late:** Alexa Media Player sends it
   through Amazon. It's quicker when Spotify plays on the Echo. Without the
   Alexa Media Player changes above, the volume also shows about 5 s late

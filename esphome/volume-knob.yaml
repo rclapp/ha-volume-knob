@@ -26,9 +26,13 @@
 # tests in tests/native.
 #
 # Idle: the clock (analog or digital, chosen in settings) replaces the main
-# screen after 5 s when nothing is playing, or after 30 s when something
-# is. The screen turns off after 2 min idle. The first touch or click on
-# the clock or on a dark screen only wakes it back to the main screen.
+# screen after 45 s. While music plays, the album art fills the screen
+# first, after 15 s: a turn or a swipe there works at once, and a tap brings
+# the main screen back. The screen turns off after 2 min idle; while it is off, Wi-Fi saves
+# power and the processor slows down. On battery the knob goes to deep
+# sleep after 15 min idle (Settings → Display → Sleep after), and on an
+# empty battery. The first tap or click on the clock or on a dark screen
+# only wakes it back to the main screen; a swipe also does its job.
 #
 # ha_url is where the knob fetches album art from. Left empty, the knob
 # uses the address of the Home Assistant connected to it, on port 8123. Set
@@ -41,10 +45,10 @@ substitutions:
   name: volume-knob
   friendly_name: Volume Knob
   ha_url: ""
-  # Idle seconds before the clock shows (nothing playing / playing), before
-  # the screen turns off, and before the list or settings close.
-  clock_idle_timeout: "5"
-  clock_timeout: "30"
+  # Idle seconds before the album art fills the screen (while playing),
+  # before the clock shows, and before the list or settings close.
+  art_timeout: "15"
+  clock_timeout: "45"
   menu_timeout: "15"
   # Shown on the About screen (Settings → About).
   author: "Ryan Clapp"
@@ -56,21 +60,33 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "0.12.0"
+    version: "1.0.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
     - knob_theme.h
     - knob_net.h
     - knob_dial.h
+    - knob_sleep.h
+    - knob_art.h
+    - knob_touch.h
   on_boot:
-    priority: -100
-    then:
-      - lambda: |-
-          knob_apply_wifi_saver(id(wifi_saver));
-          knob_dial_setup();
-      - script.execute: apply_theme
-      - script.execute: ble_when_offline
+    # Before the display and touch start: let go of the pins held through
+    # deep sleep (knob_sleep.h).
+    - priority: 1100
+      then:
+        - lambda: "knob_release_pins_at_start();"
+    - priority: -100
+      then:
+        - lambda: |-
+            knob_apply_wifi_saver(id(wifi_saver));
+            knob_cpu_rest(false);
+            knob_dial_setup();
+        - script.execute: apply_theme
+        - script.execute: ble_when_offline
+        # The touch chip is ready a moment after its reset.
+        - delay: 200ms
+        - lambda: "knob_touch_begin();"
 
 esp32:
   variant: esp32s3
@@ -78,6 +94,17 @@ esp32:
   flash_size: 16MB
   framework:
     type: esp-idf
+    advanced:
+      # Screen redraws are the slowest thing the knob does.
+      compiler_optimization: PERF
+      # The helper processor that notices USB power in deep sleep.
+      include_builtin_idf_components: [ulp]
+    sdkconfig_options:
+      # Lets the processor slow down while the screen is off (knob_sleep.h).
+      CONFIG_PM_ENABLE: y
+      CONFIG_ULP_COPROC_ENABLED: y
+      CONFIG_ULP_COPROC_TYPE_FSM: y
+      CONFIG_ULP_COPROC_RESERVE_MEM: "512"
 
 psram:
   mode: octal
@@ -90,12 +117,40 @@ api:
   # Ask Home Assistant for the current status as soon as it connects, so a
   # restarted knob doesn't sit on placeholders.
   on_client_connected:
+    # The volume may have changed while Home Assistant was away: a turn must
+    # not start from the old one.
+    - lambda: |-
+        id(status_fresh) = false;
+        id(types_for_g) = "";
+        id(song_asks) = 0;
+        id(song_due_ms) = millis() + 1500;
+        id(volume_g) = -1;
+        id(turn_base) = -1;
+        id(pending_steps) = 0;
+        id(turn_unconfirmed) = false;
     - script.execute: update_battery
-    - delay: 2s
+    # As soon as Home Assistant listens for events (2 s at most).
+    - wait_until:
+        condition:
+          api.connected:
+            state_subscription_only: true
+        timeout: 2s
+    - delay: 300ms
+    - script.execute: flush_swipes
     - homeassistant.event:
         event: esphome.volume_knob
         data:
           action: refresh
+    # Asked too early to be heard: once more.
+    - delay: 2s
+    - if:
+        condition:
+          lambda: "return !id(status_fresh);"
+        then:
+          - homeassistant.event:
+              event: esphome.volume_knob
+              data:
+                action: refresh
   on_client_disconnected:
     - script.execute: update_battery
   actions:
@@ -120,73 +175,85 @@ api:
             id(target_names_g) = target_names;
             id(target_name_g) = target_name;
             // Another speaker: the turn in progress belonged to the old one.
-            if (other_speaker) { id(turn_base) = -1; id(tap_expect_ms) = 0; }
+            if (other_speaker) { id(turn_base) = -1; id(tap_expect_ms) = id(tap_hold_ms) = 0; }
             id(turn_unconfirmed) = false;
             id(sent_steps) = 0;
             if (volume != id(volume_g) && id(volume_g) >= 0 && volume >= 0)
               id(show_volume)->execute();
             id(volume_g) = volume;
             bool was_playing = id(playing_g);
+            // The song's position: hold on to it when playing starts or
+            // stops, forget it for another song, and ask for it soon.
+            if (title != id(song_title_g) || other_speaker) {
+              if (id(ui_mode) == 10) {
+                id(card_chosen_ms) = millis();
+                id(close_menu)->execute();
+                id(show_toast)->execute("The song changed");
+              }
+              id(song_title_g) = title;
+              id(song_dur) = 0;
+              id(song_can) = false;
+              id(song_due_ms) = millis() + 800;
+              id(render_progress)->execute();
+            } else if (playing != was_playing) {
+              id(song_pos) = knob::song_position(id(song_pos), id(song_dur), was_playing,
+                                                 millis() - id(song_at_ms));
+              id(song_at_ms) = millis();
+              if (millis() - id(song_jump_ms) > 4000) id(song_due_ms) = millis() + 800;
+            }
             id(playing_g) = playing;
-            // The speaker is a small upper-case label over the art.
-            std::string up = target_name;
-            for (auto &c : up) c = toupper((unsigned char) c);
-            lv_label_set_text(id(target_label), up.c_str());
-            // One dot per speaker, the current one white.
-            lv_obj_t *dots[] = {id(dot_0), id(dot_1), id(dot_2), id(dot_3),
-                                id(dot_4), id(dot_5), id(dot_6), id(dot_7)};
-            for (int i = 0; i < 8; i++) {
-              if (target_count > 1 && i < target_count) lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
-              else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
-              lv_obj_set_style_bg_color(dots[i], lv_color_hex(i == target_index ? 0xFFFFFF : 0x4A4A4A), 0);
+            // The speaker's name and dots. After quick swipes, an answer to
+            // an earlier one doesn't undo the last (swipe_speaker).
+            id(status_fresh) = true;
+            if (id(swipe_index) == target_index) {
+              id(swipe_index) = -1;
+              // Turned before the new speaker answered: the turn starts from
+              // its volume, now that it's known.
+              if (id(pending_steps) != 0) {
+                id(turn_base) = volume;
+                id(turn_total) = id(pending_steps);
+                id(last_turn_ms) = millis();
+              }
+            }
+            if (id(swipe_index) < 0) id(show_speaker)->execute(target_index, target_name);
+            // A new speaker list: ask what kind each one is, for the cards.
+            if (id(types_for_g) != target_names) {
+              if (!id(types_for_g).empty()) id(target_types_g) = "";
+              id(types_for_g) = target_names;
+              id(send_action)->execute("speaker_types");
             }
             id(render_volume)->execute();
             if (volume < 0) lv_obj_add_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             else lv_obj_remove_flag(id(pct_label), LV_OBJ_FLAG_HIDDEN);
             lv_label_set_text(id(title_label), title.c_str());
             lv_label_set_text(id(artist_label), artist.c_str());
+            lv_label_set_text(id(art_title), title.c_str());
+            lv_label_set_text(id(art_artist), artist.c_str());
             // A change between playing and paused is animated (state_pulse);
             // otherwise the overlay just follows the state.
             bool paused = !playing && !title.empty();
-            // Already animated by the tap that asked for this state.
-            bool waiting = id(tap_expect_ms) != 0;
-            bool expected = waiting && id(tap_expect_playing) == playing;
-            if (expected) id(tap_expect_ms) = 0;
-            if (waiting && !expected) {
-              // An update from before the tap: keep the tap's look until
-              // Home Assistant confirms, or tap_unconfirmed puts it back.
-            } else if (expected) {
-              if (!id(state_pulse)->is_running()) {
-                lv_label_set_text(id(overlay_icon), "\uF04B");
-                if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-                else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-              }
-            } else if (was_playing && paused) {
+            // After a tap the screen already shows the state it asked for,
+            // until the speaker confirms it or tap_unconfirmed gives up.
+            if (id(tap_expect_ms) != 0 && id(tap_expect_playing) == playing) {
+              id(tap_expect_ms) = 0;
+              id(tap_hold_ms) = millis();
+            }
+            if (id(tap_expect_ms) != 0 || id(tap_hold_ms) != 0) {
+              if (!id(state_pulse)->is_running()) id(settle_overlay)->execute();
+            } else if (was_playing && paused && !other_speaker) {
               id(state_pulse)->execute(false);
-            } else if (!was_playing && playing && id(status_seen)) {
+            } else if (!was_playing && playing && id(status_seen) && !other_speaker) {
               id(state_pulse)->execute(true);
             } else if (!id(state_pulse)->is_running()) {
-              lv_label_set_text(id(overlay_icon), "\uF04B");
-              if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-              else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+              id(settle_overlay)->execute();
             }
             id(status_seen) = true;
-            if (playing) {
-              lv_obj_add_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
-              lv_obj_remove_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
-            } else {
-              lv_obj_remove_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
-              lv_obj_add_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
-            }
             // Music starting while the clock is up brings the main screen back.
             if (playing && !was_playing && id(ui_mode) == 3) {
               id(last_input_ms) = millis();
               id(close_menu)->execute();
             }
             if (id(ui_mode) == 3) id(update_clock)->execute();
-        - lvgl.arc.update:
-            id: vol_arc
-            value: !lambda "return volume < 0 ? 0 : volume;"
         # Album art: fetch it again only when the picture changes.
         - if:
             condition:
@@ -199,11 +266,27 @@ api:
                   then:
                     - lvgl.widget.hide: [art_img, art_failed]
                     - lvgl.widget.show: art_placeholder
+                    - script.execute: art_gone
                   else:
                     - lvgl.widget.hide: art_failed
-                    - online_image.set_url:
-                        id: album_art
-                        url: !lambda 'return knob_art_url(art_path, "${ha_url}");'
+                    - lambda: |-
+                        id(art_retried) = false;
+                        // Seen a moment ago: no need to load it again.
+                        if (knob_cover_find(art_path) != nullptr) {
+                          id(show_cover)->execute();
+                          return;
+                        }
+                        // The last song's cover would be wrong next to this
+                        // one's name: the music note until it has loaded.
+                        // (The same song with another link to its picture,
+                        // as when a speaker pauses, keeps the cover.)
+                        if (id(song_title_g) != id(art_title_g)) {
+                          id(art_ok) = false;
+                          lv_obj_add_flag(id(art_img), LV_OBJ_FLAG_HIDDEN);
+                          lv_obj_remove_flag(id(art_placeholder), LV_OBJ_FLAG_HIDDEN);
+                          id(art_gone)->execute();
+                        }
+                        id(load_art)->execute();
     # A short message from the blueprint, such as the result of a hold
     # ("Moved to Kitchen"), as esphome.volume_knob_show_message.
     # The Favorites list, as "a|b|c", from the blueprint
@@ -213,14 +296,45 @@ api:
         names: string
       then:
         - lambda: |-
-            id(fav_names_g) = names;
-            id(fav_loaded) = true;
-            if (id(ui_mode) == 1) id(fill_favorites)->execute();
+            id(fav_next_g) = names;
+            id(fav_waiting) = true;
+            id(take_favorites)->execute();
+    # What kind each speaker is ("WiiM Mini|Alexa stereo pair|..."), as
+    # esphome.volume_knob_show_speaker_types, in answer to speaker_types.
+    - action: show_speaker_types
+      variables:
+        types: string
+      then:
+        - lambda: |-
+            id(target_types_g) = types;
+            if (id(ui_mode) == 9) id(show_card)->execute(0);
+    # Where the song is, in seconds, as esphome.volume_knob_show_progress, in
+    # answer to progress. duration 0: not known.
+    - action: show_progress
+      variables:
+        title: string
+        position: int
+        duration: int
+        can_seek: bool
+      then:
+        - lambda: |-
+            id(song_asks) = 0;
+            if (title != id(song_title_g)) {  // about another song: ask again
+              id(song_due_ms) = millis() + 2000;
+              return;
+            }
+            id(song_pos) = position;
+            id(song_at_ms) = millis();
+            id(song_dur) = duration;
+            id(song_can) = can_seek && duration > 0;
+            id(render_progress)->execute();
     - action: show_message
       variables:
         message: string
       then:
-        - lambda: "id(move_wait_ms) = 0;"
+        - lambda: |-
+            id(move_wait_ms) = 0;
+            id(fade_ms) = 0;
         - script.execute:
             id: show_toast
             text: !lambda "return message;"
@@ -231,11 +345,7 @@ api:
         lra: bool
         effect: int
       then:
-        - script.execute:
-            id: haptic_play
-            lra: !lambda "return lra;"
-            effect: !lambda "return effect;"
-            twice: false
+        - lambda: "knob_buzz(knob::buzz_code(lra, effect, false));"
 
 # Security and updates (see docs/SECURITY.md):
 # - No web page and no network upload port, so nobody on the network or
@@ -324,6 +434,18 @@ improv_ble:
           default:
             break;
         }
+
+# Deep sleep (go_to_sleep): a dial detent (7, 8) or a touch (9) pulls a pin
+# low and wakes the knob.
+deep_sleep:
+  id: deep_sleep_ctl
+  esp32_ext1_wakeup:
+    pins:
+      - GPIO7
+      - GPIO8
+      - number: GPIO9
+        allow_other_uses: true
+    mode: ANY_LOW
 
 time:
   - platform: homeassistant
@@ -422,6 +544,84 @@ globals:
     type: bool
     restore_value: true
     initial_value: "false"
+  # Settings → Display → Sleep after (knob::sleep_after_seconds index).
+  - id: sleep_idx
+    type: int
+    restore_value: true
+    initial_value: "knob::SLEEP_DEFAULT"
+  # Low battery: averaged readings under empty in a row, and whether it
+  # has warned since the last charge.
+  - id: low_count
+    type: int
+    initial_value: "0"
+  - id: low_warned
+    type: bool
+    initial_value: "false"
+  # The album art is loaded, so it can fill the screen.
+  - id: art_ok
+    type: bool
+    initial_value: "false"
+  # The speaker a swipe chose, until Home Assistant confirms it (-1 none),
+  # and swipes made before Home Assistant connected (+ next, - previous).
+  - id: swipe_index
+    type: int
+    initial_value: "-1"
+  # The speaker cards: the one shown, whether the dial or a swipe moved
+  # them, the last turn or touch, and when one was chosen.
+  - id: target_types_g
+    type: std::string
+    initial_value: '""'
+  # The speaker list those were last asked for.
+  - id: types_for_g
+    type: std::string
+    initial_value: '""'
+  - id: card_index
+    type: int
+    initial_value: "0"
+  - id: card_turned
+    type: bool
+    initial_value: "false"
+  - id: card_picked
+    type: bool
+    initial_value: "false"
+  - id: card_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: card_chosen_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: queued_swipes
+    type: int
+    initial_value: "0"
+  - id: queued_ms
+    type: uint32_t
+    initial_value: "0"
+  # Home Assistant has sent a status since it (re)connected.
+  - id: status_fresh
+    type: bool
+    initial_value: "false"
+  # The picture last asked for, the one on screen, and whether a failed one
+  # was already tried twice.
+  - id: art_fetch_g
+    type: std::string
+    initial_value: '""'
+  - id: art_shown_g
+    type: std::string
+    initial_value: '""'
+  - id: art_retried
+    type: bool
+    initial_value: "false"
+  # A new Favorites list that waits until no finger is on the screen.
+  - id: fav_next_g
+    type: std::string
+    initial_value: '""'
+  - id: fav_waiting
+    type: bool
+    initial_value: "false"
+  # A low battery warning that waits until the main screen is lit.
+  - id: low_due
+    type: bool
+    initial_value: "false"
   - id: last_input_ms
     type: uint32_t
     initial_value: "0"
@@ -434,6 +634,11 @@ globals:
     type: int
     restore_value: true
     initial_value: "knob::VIBE_DEFAULT"
+  # Settings → Vibration → Strength (knob::strength_label).
+  - id: vibe_strength
+    type: int
+    restore_value: true
+    initial_value: "knob::STRENGTH_DEFAULT"
   - id: vibe_row
     type: int
     initial_value: "0"
@@ -474,6 +679,11 @@ globals:
   # A tap to play or pause animates at once; Home Assistant confirms a
   # second or two later. When (0: nothing waiting) and which state.
   - id: tap_expect_ms
+    type: uint32_t
+    initial_value: "0"
+  # When the speaker confirmed that tap: for 2.5 s after it, a report of the
+  # opposite (an Echo sends some while it starts) doesn't change the screen.
+  - id: tap_hold_ms
     type: uint32_t
     initial_value: "0"
   - id: tap_expect_playing
@@ -519,11 +729,338 @@ globals:
   - id: move_wait_ms
     type: uint32_t
     initial_value: "0"
+  # The song's position (song_position), and when to ask for it again.
+  - id: song_title_g
+    type: std::string
+    initial_value: '""'
+  - id: song_pos
+    type: int
+    initial_value: "0"
+  - id: song_dur
+    type: int
+    initial_value: "0"
+  - id: art_title_g  # the song the cover on screen was shown for
+    type: std::string
+  - id: song_can
+    type: bool
+    initial_value: "false"
+  - id: song_at_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: song_due_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: song_asks
+    type: int
+    initial_value: "0"
+  - id: song_jump_ms
+    type: uint32_t
+    initial_value: "0"
+  # The two screens where the dial picks a number: a spot in the song (in
+  # seconds) and the sleep timer (in minutes).
+  - id: pick_at
+    type: int
+    initial_value: "0"
+  - id: pick_turned
+    type: bool
+    initial_value: "false"
+  - id: pick_ms
+    type: uint32_t
+    initial_value: "0"
+  # Sleep timer: when it ends, for which speaker, and when the fade began
+  # (0: no fade).
+  - id: timer_on
+    type: bool
+    initial_value: "false"
+  - id: timer_end_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: timer_index
+    type: int
+    initial_value: "0"
+  - id: fade_ms
+    type: uint32_t
+    initial_value: "0"
+  # The finger went down on the clock, which stays up until it lifts.
+  - id: clock_touch
+    type: bool
+    initial_value: "false"
   - id: art_path_g
     type: std::string
     initial_value: '""'
 
 script:
+  # Tap to play or pause. want says which ("play" or "pause"), so a second
+  # tap while a slow speaker is still starting can't stop it again; empty
+  # toggles. Blueprints before 0.13 always toggle.
+  - id: send_press
+    mode: queued
+    max_runs: 5
+    parameters:
+      want: string
+    then:
+      - if:
+          condition: api.connected
+          then:
+            - homeassistant.event:
+                event: esphome.volume_knob
+                data:
+                  action: press
+                  want: !lambda "return want;"
+          else:
+            - script.execute:
+                id: show_toast
+                text: "Not connected"
+  # The bar under the album art: how far the song is.
+  - id: render_progress
+    then:
+      - lambda: |-
+          int d = id(song_dur);
+          int at = knob::song_position(id(song_pos), d, id(playing_g), millis() - id(song_at_ms));
+          for (lv_obj_t *b : {id(song_bar), id(art_bar)}) {
+            if (d <= 0) { lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }
+            lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
+            lv_bar_set_value(b, (int) ((int64_t) at * 172 / d), LV_ANIM_OFF);
+          }
+          if (id(ui_mode) == 10 && !id(pick_turned)) {
+            id(pick_at) = at;
+            id(show_pick)->execute();
+          }
+  # Pick a spot in the song: a tap on the bar or the title. The dial only
+  # moves the counter; the jump is sent once it rests (interval below).
+  - id: open_seek
+    then:
+      - lambda: |-
+          id(ui_mode) = 10;
+          id(pick_turned) = false;
+          id(pick_ms) = millis();
+          lv_label_set_text(id(seek_title), id(song_title_g).c_str());
+          lv_label_set_text(id(seek_hint), "Turn to pick a spot");
+          id(render_progress)->execute();
+      - lvgl.page.show: seek_page
+  # The sleep timer: hold the clock, or Settings.
+  - id: open_timer
+    then:
+      - lambda: |-
+          id(ui_mode) = 11;
+          id(pick_turned) = false;
+          id(pick_ms) = millis();
+          id(pick_at) = id(timer_on) ? knob::timer_left((int32_t) (id(timer_end_ms) - millis())) : 0;
+          lv_label_set_text(id(timer_hint), "Turn to set the minutes");
+          id(show_pick)->execute();
+      - lvgl.page.show: timer_page
+  - id: show_pick
+    then:
+      - lambda: |-
+          int at = id(pick_at);
+          if (id(ui_mode) == 10) {
+            int d = id(song_dur);
+            lv_label_set_text(id(seek_time), knob::clock_text(at).c_str());
+            lv_label_set_text(id(seek_of), ("of " + knob::clock_text(d)).c_str());
+            lv_arc_set_value(id(seek_arc), d > 0 ? (int) ((int64_t) at * 1000 / d) : 0);
+          } else {
+            lv_label_set_text(id(timer_num), at > 0 ? std::to_string(at).c_str() : "--");
+            lv_label_set_text(id(timer_unit), at > 1 ? "minutes" : at == 1 ? "minute" : "Off");
+            lv_arc_set_value(id(timer_arc), at * 1000 / knob::timer_choice(knob::TIMER_CHOICES - 1));
+          }
+  - id: move_pick
+    parameters:
+      step: int
+    then:
+      - lambda: |-
+          bool song = id(ui_mode) == 10;
+          id(pick_at) = song ? knob::seek_move(id(pick_at), id(song_dur), step)
+                             : knob::timer_move(id(pick_at), step);
+          if (!id(pick_turned))
+            lv_label_set_text(song ? id(seek_hint) : id(timer_hint),
+                              song ? "Stop to play from here" : "Stop to set it");
+          id(pick_turned) = true;
+          id(pick_ms) = millis();
+          id(vibe_feel)->execute(knob::VIBE_DIAL);
+          id(show_pick)->execute();
+  # The dial rested, or a tap: use the number.
+  - id: use_pick
+    then:
+      - lambda: |-
+          bool song = id(ui_mode) == 10;
+          int at = id(pick_at);
+          id(card_chosen_ms) = millis();  // a late click isn't the volume
+          id(close_menu)->execute();
+          if (!id(pick_turned)) return;
+          if (!song) {
+            id(timer_on) = at > 0;
+            id(timer_end_ms) = millis() + (uint32_t) at * 60000u;
+            id(timer_index) = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+            id(show_timer)->execute();
+            id(show_toast)->execute(at > 0 ? "Music stops in " + std::to_string(at) + " min"
+                                           : std::string("Sleep timer off"));
+            return;
+          }
+          if (api::global_api_server == nullptr || !api::global_api_server->is_connected(true)) {
+            id(show_toast)->execute("Not connected");
+            return;
+          }
+          id(song_pos) = at;
+          id(song_at_ms) = id(song_jump_ms) = millis();
+          id(song_due_ms) = millis() + 4000;
+          id(render_progress)->execute();
+          id(show_toast)->execute("Playing from " + knob::clock_text(at));
+          id(send_seek)->execute(at, id(song_title_g));
+  - id: send_seek
+    parameters:
+      position: int
+      title: string
+    then:
+      - homeassistant.event:
+          event: esphome.volume_knob
+          data:
+            action: seek
+            position: !lambda "return position;"
+            # So a spot picked in one song can't land in the next.
+            title: !lambda "return title;"
+  # The minutes left, next to the battery and in Settings.
+  - id: show_timer
+    then:
+      - lambda: |-
+          int left = id(timer_on) ? knob::timer_left((int32_t) (id(timer_end_ms) - millis())) : 0;
+          static int shown = -1;
+          if (left == shown) return;
+          shown = left;
+          std::string n = std::to_string(left);
+          lv_label_set_text(id(timer_label), left > 0 ? ("\uF0F3 " + n).c_str() : "");
+          lv_label_set_text(id(timer_val), left > 0 ? (n + " min").c_str() : "Off");
+  # The timer ended: Home Assistant fades the music out and stops it, on the
+  # speaker the timer was set for. A touch or turn meanwhile keeps it on.
+  - id: send_sleep_stop
+    then:
+      - homeassistant.event:
+          event: esphome.volume_knob
+          data:
+            action: sleep_stop
+            index: !lambda "return id(timer_index);"
+  # Send the detents added up so far, as one turn.
+  - id: send_turn
+    then:
+      - lambda: |-
+          id(sent_steps) = id(pending_steps);
+          id(pending_steps) = 0;
+      - if:
+          condition: api.connected
+          then:
+            - lambda: |-
+                id(turn_unconfirmed) = true;
+                id(turn_sent_ms) = millis();
+            - homeassistant.event:
+                event: esphome.volume_knob
+                data:
+                  action: rotate
+                  steps: !lambda "return id(sent_steps);"
+                  # The whole turn, so the blueprint can set an exact
+                  # level instead of stepping from a stale volume.
+                  turn_base: !lambda "return id(turn_base);"
+                  turn_total: !lambda "return id(turn_total);"
+          else:
+            - lambda: |-
+                id(sent_steps) = 0;
+                id(render_volume)->execute();
+            - script.execute:
+                id: show_toast
+                text: "Not connected"
+  # Swipes made while the knob was still connecting (after deep sleep).
+  - id: flush_swipes
+    then:
+      - lambda: |-
+          int n = id(queued_swipes);
+          id(queued_swipes) = 0;
+          if (millis() - id(queued_ms) > 15000) return;
+          for (int i = 0; i < (n < 0 ? -n : n); i++) id(swipe_speaker)->execute(n > 0 ? 1 : -1);
+  # Fetch the album art for the current song, once nothing is being touched
+  # (starting a download can hold the knob up for a moment) and the last
+  # download is done: a new one can't start before that.
+  - id: load_art
+    mode: restart
+    then:
+      - delay: 300ms
+      - wait_until:
+          condition:
+            lambda: "return !id(touch_down) && id(swipe_index) < 0 && id(turn_base) < 0;"
+          timeout: 4s
+      - wait_until:
+          condition:
+            lambda: "return !id(album_art).is_decoding();"
+          timeout: 15s
+      - if:
+          condition:
+            lambda: |-
+              return !id(art_path_g).empty() && !id(album_art).is_decoding() &&
+                     !(id(art_ok) && id(art_shown_g) == id(art_path_g));
+          then:
+            - lambda: "id(art_fetch_g) = id(art_path_g);"
+            - online_image.set_url:
+                id: album_art
+                url: !lambda 'return knob_art_url(id(art_path_g), "${ha_url}");'
+  # Show the current song's cover, once it's in memory (knob_art.h).
+  - id: show_cover
+    then:
+      - lambda: |-
+          const KnobCover *c = knob_cover_find(id(art_path_g));
+          if (c == nullptr) return;
+          lv_image_set_src(id(art_img), &c->small);
+          lv_obj_invalidate(id(art_img));
+          lv_image_set_src(id(art_big), &c->big);
+          lv_obj_invalidate(id(art_big));
+          id(art_shown_g) = id(art_path_g);
+          id(art_title_g) = id(song_title_g);
+          id(art_ok) = true;
+      - lvgl.widget.show: art_img
+      - lvgl.widget.hide: [art_placeholder, art_failed]
+  # A picture that didn't load gets one more try.
+  - id: retry_art
+    mode: restart
+    then:
+      - delay: 8s
+      - lambda: |-
+          if (!id(art_ok) && id(art_fetch_g) == id(art_path_g)) id(load_art)->execute();
+  # Take a new Favorites list, unless a finger is choosing from the old one.
+  # The highlighted favorite stays highlighted if it moved.
+  - id: take_favorites
+    then:
+      - lambda: |-
+          if (!id(fav_waiting) || id(touch_down) || id(pick_favorite)->is_running()) return;
+          id(fav_waiting) = false;
+          lv_obj_t *r = id(target_roller)->obj;
+          int at = lv_roller_get_selected(r);
+          std::string chosen = id(fav_names_g).empty() ? "" : knob::favorite_name(id(fav_names_g), at);
+          id(fav_names_g) = id(fav_next_g);
+          id(fav_loaded) = true;
+          if (id(ui_mode) != 1) return;
+          id(fill_favorites)->execute();
+          int now = at == 0 ? 0 : knob::favorite_index(id(fav_names_g), chosen);
+          if (now >= 0) lv_roller_set_selected(r, now, LV_ANIM_OFF);
+  # The dim play symbol over the art while paused, and the wave while
+  # playing. After a tap, what it asked for counts, not the last report.
+  - id: settle_overlay
+    then:
+      - lambda: |-
+          lv_label_set_text(id(overlay_icon), "\uF04B");
+          lv_label_set_text(id(art_state_icon), "\uF04C");
+          bool tapped = id(tap_expect_ms) != 0 || id(tap_hold_ms) != 0;
+          bool playing = tapped ? id(tap_expect_playing) : id(playing_g);
+          if (knob::overlay_shown(playing, strlen(lv_label_get_text(id(title_label))) > 0, false))
+            lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          else
+            lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          if (playing || !knob::overlay_shown(playing, strlen(lv_label_get_text(id(title_label))) > 0, false))
+            lv_obj_add_flag(id(art_paused), LV_OBJ_FLAG_HIDDEN);
+          else
+            lv_obj_remove_flag(id(art_paused), LV_OBJ_FLAG_HIDDEN);
+          if (playing) {
+            lv_obj_add_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
+          } else {
+            lv_obj_remove_flag(id(idle_icon), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN);
+          }
   # Fire one esphome.volume_knob event. Dropped while Home Assistant isn't
   # connected, so nothing is replayed late.
   - id: send_action
@@ -546,6 +1083,7 @@ script:
   - id: send_play_favorite
     parameters:
       index: int
+      name: string
     then:
       - if:
           condition: api.connected
@@ -555,22 +1093,28 @@ script:
                 data:
                   action: play_favorite
                   index: !lambda "return index;"
+                  # Spotify can reorder playlists, so the name decides.
+                  name: !lambda "return name;"
           else:
             - script.execute:
                 id: show_toast
                 text: "Not connected"
   # A tap on Favorites: LVGL moves the roller to the row tapped, so read it
-  # a moment after the finger lifts.
+  # a moment after the finger lifts. A tap on or close to the highlighted
+  # row plays that row, not its neighbour.
   - id: pick_favorite
     mode: restart
     then:
       - delay: 150ms
       - lambda: |-
           if (id(ui_mode) != 1) return;
-          if (id(fav_loaded) && !id(fav_names_g).empty()) {
-            int i = lv_roller_get_selected(id(target_roller)->obj);
+          // The list from last time works too, before Home Assistant has
+          // answered: the name decides what plays.
+          if (!id(fav_names_g).empty()) {
+            int i = knob::favorite_row(id(touch_y0), id(fav_row_at_press),
+                                       lv_roller_get_selected(id(target_roller)->obj));
             id(vibe_feel)->execute(knob::VIBE_PLAY);
-            id(send_play_favorite)->execute(i);
+            id(send_play_favorite)->execute(i, knob::favorite_name(id(fav_names_g), i));
           }
           id(close_menu)->execute();
   # A short message at the bottom of the main screen.
@@ -600,40 +1144,6 @@ script:
           lv_obj_remove_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
       - delay: 2500ms
       - lambda: "lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);"
-  # DRV2605: set up the motor mode, then play one library effect.
-  # LRA open loop gives a clear buzz on this knob's motor (used for a
-  # completed hold); ERM gives a lighter click (used for dial clicks).
-  # Effects: 1 strong click, 2 the same at 60%, 3 at 30%, 6 sharp click at
-  # 30%, 10 double click, 14 strong buzz. On this knob ERM effect 1 is the
-  # light tick used for the dial and taps.
-  - id: haptic_play
-    mode: restart
-    parameters:
-      lra: bool
-      effect: int
-      twice: bool
-    then:
-      - lambda: |-
-          id(haptic).write_byte(0x01, 0x00);  // out of standby
-          if (lra) {
-            id(haptic).write_byte(0x1A, 0xB6);  // N_ERM_LRA = LRA
-            id(haptic).write_byte(0x1D, 0x81);  // LRA open loop
-            id(haptic).write_byte(0x16, 0x53);  // rated 1.8 V rms
-            id(haptic).write_byte(0x17, 0x89);  // clamp 2.9 V
-            id(haptic).write_byte(0x03, 0x06);  // LRA library
-          } else {
-            id(haptic).write_byte(0x1A, 0x36);  // N_ERM_LRA = ERM
-            id(haptic).write_byte(0x1D, 0xA0);
-            id(haptic).write_byte(0x16, 0x8D);  // rated 3.0 V
-            id(haptic).write_byte(0x17, 0x9B);  // clamp 3.3 V
-            id(haptic).write_byte(0x03, 0x01);  // ERM library A
-          }
-          // Twice: the effect, an 80 ms pause, the effect again.
-          id(haptic).write_byte(0x04, effect);
-          id(haptic).write_byte(0x05, twice ? 0x80 | 8 : 0x00);
-          id(haptic).write_byte(0x06, twice ? effect : 0x00);
-          id(haptic).write_byte(0x07, 0x00);
-          id(haptic).write_byte(0x0C, 0x01);  // go
   # Show the volume number in place of the speaker-list hint for 3 s.
   # The status line at the top of the main screen: Wi-Fi (grey when
   # connected, dim until Home Assistant connects, red with no Wi-Fi), then
@@ -647,9 +1157,10 @@ script:
                        api::global_api_server->is_connected();
           lv_obj_set_style_text_color(id(wifi_label),
               lv_color_hex(!wifi_on ? 0xFF5A4F : ha_on ? 0x8A8A8A : 0x4A4A4A), 0);
-          int pct = knob::battery_percent(id(battery_voltage).state);
+          int pct = knob::battery_meter.percent();
           char buf[24];
-          if (pct > 100 || pct < 0) snprintf(buf, sizeof(buf), "%s", knob::battery_icon(pct));
+          if (pct < 0) snprintf(buf, sizeof(buf), "--");  // not settled yet
+          else if (pct > 100) snprintf(buf, sizeof(buf), "%s", knob::battery_icon(pct));
           else snprintf(buf, sizeof(buf), "%s %d%%", knob::battery_icon(pct), pct);
           lv_label_set_text(id(battery_label), buf);
           lv_color_t c = pct > 100 ? knob_accent(id(accent_hue))
@@ -665,23 +1176,32 @@ script:
   - id: tap_unconfirmed
     mode: restart
     then:
-      - delay: 5s
+      # A slow speaker (an Echo) can take a few seconds: say so, or the tap
+      # looks as if it did nothing.
+      - delay: 1500ms
+      - lambda: |-
+          if (id(tap_expect_ms) != 0 && id(tap_expect_playing) && id(ui_mode) == 0)
+            id(show_toast)->execute("Starting...");
+      - delay: 6500ms
       - lambda: |-
           if (id(tap_expect_ms) == 0) return;
           id(tap_expect_ms) = 0;
-          bool paused = !id(playing_g) && strlen(lv_label_get_text(id(title_label))) > 0;
-          lv_label_set_text(id(overlay_icon), "\uF04B");
-          if (paused) lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-          else lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          if (!id(state_pulse)->is_running()) id(settle_overlay)->execute();
   - id: state_pulse
     mode: restart
     parameters:
       to_playing: bool
     then:
       - lambda: |-
-          lv_obj_t *icon = id(overlay_icon);
+          // On the main screen, or on the big art when that is up.
+          bool big = id(ui_mode) == 8;
+          lv_obj_t *icon = big ? id(art_state_icon) : id(overlay_icon);
           lv_label_set_text(icon, to_playing ? "\uF04B" : "\uF04C");
-          lv_obj_remove_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_remove_flag(big ? id(art_paused) : id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
+          lv_anim_delete(id(overlay_icon), nullptr);
+          lv_anim_delete(id(art_state_icon), nullptr);
+          lv_obj_set_style_transform_scale(id(overlay_icon), 256, 0);
+          lv_obj_set_style_transform_scale(id(art_state_icon), 256, 0);
           lv_obj_set_style_transform_pivot_x(icon, lv_pct(50), 0);
           lv_obj_set_style_transform_pivot_y(icon, lv_pct(50), 0);
           lv_anim_t a;
@@ -699,11 +1219,8 @@ script:
       - delay: !lambda "return to_playing ? 500 : 950;"
       - lambda: |-
           lv_obj_set_style_transform_scale(id(overlay_icon), 256, 0);
-          if (to_playing) {
-            if (id(playing_g)) lv_obj_add_flag(id(paused_overlay), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_label_set_text(id(overlay_icon), "\uF04B");
-          }
+          lv_obj_set_style_transform_scale(id(art_state_icon), 256, 0);
+          id(settle_overlay)->execute();
   # One frame of the playing wave. The bars are made the first time.
   # Bluetooth Wi-Fi setup is only offered after a minute without Wi-Fi.
   - id: ble_when_offline
@@ -744,19 +1261,35 @@ script:
   - id: render_volume
     then:
       - lambda: |-
-          int v = id(turn_base) >= 0
+          int v = id(swipe_index) >= 0 ? -1  // another speaker's: not known yet
+                  : id(turn_base) >= 0
                       ? knob::shown_volume(id(turn_base), id(turn_total), id(volume_step))
                       : id(volume_g);
-          lv_label_set_text(id(volume_label), v < 0 ? "--" : std::to_string(v).c_str());
+          std::string n = v < 0 ? "--" : std::to_string(v);
+          lv_label_set_text(id(volume_label), n.c_str());
+          lv_label_set_text(id(art_volume), v < 0 ? "--" : (n + "%").c_str());
+          // The ring on both screens. It stays put while a swipe waits for
+          // the new speaker's volume.
+          if (v < 0 && id(swipe_index) >= 0) return;
+          lv_arc_set_value(id(vol_arc), v < 0 ? 0 : v);
+          lv_arc_set_value(id(art_arc), v < 0 ? 0 : v);
   - id: show_volume
     then:
       - lambda: |-
           id(volume_shown_ms) = millis();
           lv_obj_remove_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN);
           lv_obj_add_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN);
+          // On the big album art it takes the song's place.
+          lv_obj_remove_flag(id(art_volume), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(art_title), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(art_artist), LV_OBJ_FLAG_HIDDEN);
   - id: wake_screen
     then:
-      - lambda: "id(screen_off) = false;"
+      - lambda: |-
+          id(screen_off) = false;
+          knob_cpu_rest(false);
+          knob_apply_wifi_saver(id(wifi_saver));
+      - lvgl.resume:
       - light.turn_on: backlight
   - id: sleep_screen
     then:
@@ -765,6 +1298,64 @@ script:
           id(ui_mode) = 0;
       - lvgl.page.show: main_page
       - light.turn_off: backlight
+      # Rest while dark: Wi-Fi power saving and a slower processor, and no
+      # drawing once the main screen is up. A turn still works at once;
+      # Home Assistant just hears it a fraction of a second later.
+      - lambda: |-
+          knob_apply_wifi_saver(true);
+          knob_cpu_rest(true);
+      - delay: 300ms
+      - if:
+          condition:
+            lambda: "return id(screen_off);"
+          then:
+            - lvgl.pause:
+  # Deep sleep: everything off until a turn, a touch or USB power
+  # (knob_watch_usb), which starts the knob again (a few seconds with
+  # Wi-Fi). On an empty battery it also wakes every 30 min, with the screen
+  # dark, to look for USB power or a recovered battery.
+  - id: go_to_sleep
+    mode: single
+    parameters:
+      empty: bool
+    then:
+      - lambda: |-
+          knob_empty_sleep = empty;
+          knob_buzz(knob::BUZZ_STANDBY);  // motor driver to standby
+          delay(20);
+          knob_hold_pins_for_sleep();
+          knob_watch_usb();
+      - if:
+          condition:
+            lambda: "return empty;"
+          then:
+            - deep_sleep.enter:
+                id: deep_sleep_ctl
+                sleep_duration: 30min
+          else:
+            - deep_sleep.enter: deep_sleep_ctl
+  # Empty battery: say so (not on a dark start), then sleep.
+  - id: sleep_empty
+    mode: single
+    then:
+      - lambda: |-
+          if (knob_dark_start) return;
+          if (id(screen_off)) id(wake_screen)->execute();
+          if (id(ui_mode) != 0) id(close_menu)->execute();
+          lv_obj_set_width(id(toast_label), 250);
+          id(show_notice)->execute("Battery empty. Plug in to charge");
+      - delay: 3s
+      # Plugged in just now: stay up.
+      - if:
+          condition:
+            lambda: "return id(usb_now) == 1;"
+          then:
+            - lambda: "id(low_count) = 0;"
+            - script.execute: hide_notice
+          else:
+            - script.execute:
+                id: go_to_sleep
+                empty: true
   # Favorites: show the last list at once (or "Loading..."), and ask the
   # blueprint for a fresh one.
   - id: open_favorites
@@ -773,8 +1364,6 @@ script:
           id(ui_mode) = 1;
           id(fav_loaded) = false;
           id(fav_open_ms) = millis();
-          std::string where = "Plays on " + id(target_name_g);
-          lv_label_set_text(id(fav_where), where.c_str());
           lv_roller_set_selected(id(target_roller)->obj, 0, LV_ANIM_OFF);
       - script.execute: fill_favorites
       - lvgl.page.show: list_page
@@ -831,6 +1420,11 @@ script:
       row: int
     then:
       - lambda: |-
+          if (row == knob::VIBE_ROWS) {  // Strength: the next one, and how it feels
+            id(vibe_strength) = (id(vibe_strength) + 1) % knob::STRENGTHS;
+            knob_buzz(knob::vibe_code(knob::VIBE_PLAY, id(vibe_strength)));
+            return;
+          }
           id(vibe_mask) = knob::vibe_toggle(id(vibe_mask), row);
           if (knob::vibe_on(id(vibe_mask), 1 << row))
             id(vibe_feel)->execute(1 << row);
@@ -842,14 +1436,9 @@ script:
     then:
       - lambda: |-
           if (!knob::vibe_on(id(vibe_mask), action)) return;
-          switch (action) {
-            case knob::VIBE_DIAL: id(haptic_play)->execute(false, 1, false); break;  // light tick
-            case knob::VIBE_SKIP: id(haptic_play)->execute(false, 1, true); break;   // two ticks
-            case knob::VIBE_HOLD: id(haptic_play)->execute(true, 6, false); break;   // sharp click, 30%
-            default: id(haptic_play)->execute(false, 1, false); break;               // tick, as the dial
-          }
+          knob_buzz(knob::vibe_code(action, id(vibe_strength)));
   # Change one Display row: the clock face flips, the screen-off time steps
-  # through its choices, dim at night flips.
+  # through its choices, dim at night flips, the sleep time steps.
   - id: display_change
     mode: queued
     parameters:
@@ -864,6 +1453,11 @@ script:
           } else if (row == 2) {
             id(dim_at_night) = !id(dim_at_night);
             id(apply_backlight_ceiling)->execute();
+          } else if (row == 3) {
+            id(sleep_idx) = knob::sleep_after_next(id(sleep_idx), step > 0 ? 1 : -1);
+          } else if (row == 4) {
+            id(wifi_saver) = !id(wifi_saver);
+            knob_apply_wifi_saver(id(wifi_saver));
           }
   # Dim at night: cap the backlight while the sun is down, without changing
   # the brightness setting.
@@ -916,6 +1510,10 @@ script:
           lv_color_t c = knob_accent(h);
           lv_obj_set_style_arc_color(id(vol_arc), c, LV_PART_INDICATOR);
           lv_obj_set_style_text_color(id(volume_label), c, 0);
+          lv_obj_set_style_arc_color(id(art_arc), c, LV_PART_INDICATOR);
+          lv_obj_set_style_text_color(id(art_volume), c, 0);
+          lv_obj_set_style_arc_color(id(seek_arc), c, LV_PART_INDICATOR);
+          lv_obj_set_style_arc_color(id(timer_arc), c, LV_PART_INDICATOR);
           lv_obj_set_style_bg_color(id(brightness_bar), c, LV_PART_INDICATOR);
           lv_obj_set_style_bg_color(id(saver_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
           lv_obj_set_style_bg_color(id(dim_switch), c, LV_PART_INDICATOR | LV_STATE_CHECKED);
@@ -933,6 +1531,206 @@ script:
           if (id(ui_mode) == 2) id(refresh_settings)->execute();
           if (id(ui_mode) == 3) id(update_clock)->execute();
       - script.execute: update_battery
+  # The speaker's name (a small upper-case label over the art) and one dot
+  # per speaker, the current one white.
+  - id: show_speaker
+    parameters:
+      index: int
+      name: string
+    then:
+      - lambda: |-
+          std::string up = name;
+          for (auto &c : up) c = toupper((unsigned char) c);
+          lv_label_set_text(id(target_label), up.c_str());
+          lv_label_set_text(id(fav_where), ("Plays on " + name).c_str());
+          lv_obj_t *dots[] = {id(dot_0), id(dot_1), id(dot_2), id(dot_3),
+                              id(dot_4), id(dot_5), id(dot_6), id(dot_7)};
+          int count = id(target_count_g);
+          for (int i = 0; i < 8; i++) {
+            if (count > 1 && i < count) lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_bg_color(dots[i], lv_color_hex(i == index ? 0xFFFFFF : 0x4A4A4A), 0);
+          }
+  # A swipe to another speaker: show its name at once, ahead of Home
+  # Assistant's answer. With no answer in 4 s, go back to the real one.
+  - id: swipe_speaker
+    mode: restart
+    parameters:
+      dir: int
+    then:
+      - lambda: |-
+          id(vibe_feel)->execute(knob::VIBE_SWIPE);
+          // A turn still waiting to be sent belongs to the old speaker.
+          if (id(pending_steps) != 0 && id(swipe_index) < 0) id(send_turn)->execute();
+          id(pending_steps) = 0;
+          id(turn_base) = -1;
+          id(turn_unconfirmed) = false;
+          id(tap_expect_ms) = id(tap_hold_ms) = 0;
+          bool ha = api::global_api_server != nullptr && api::global_api_server->is_connected(true);
+          if (!ha) {
+            id(queued_swipes) = knob::queue_swipe(id(queued_swipes), dir);
+            id(queued_ms) = millis();
+            id(show_toast)->execute("Connecting...");
+            return;
+          }
+          if (id(target_count_g) > 1) {
+            int from = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+            id(swipe_index) = knob::swipe_target(from, id(target_count_g), dir);
+            id(show_speaker)->execute(id(swipe_index),
+                                      knob::favorite_name(id(target_names_g), id(swipe_index)));
+          }
+          id(render_volume)->execute();
+          id(send_action)->execute(dir > 0 ? "next_target" : "previous_target");
+          id(swipe_timeout)->execute();
+  # Home Assistant didn't confirm the new speaker: back to the real one.
+  - id: swipe_timeout
+    mode: restart
+    then:
+      - delay: 4s
+      - lambda: |-
+          if (id(swipe_index) < 0) return;
+          id(swipe_index) = -1;
+          id(pending_steps) = 0;
+          id(render_volume)->execute();
+          id(show_speaker)->execute(id(target_index_g), id(target_name_g));
+  # The speaker cards, opened by a tap on the speaker's name.
+  - id: open_cards
+    then:
+      - lambda: |-
+          if (id(target_count_g) < 2) {
+            id(show_toast)->execute(id(status_fresh) ? "Only one speaker" : "Not connected");
+            return;
+          }
+          id(ui_mode) = 9;
+          id(card_index) = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+          id(card_turned) = id(card_picked) = false;
+          id(card_ms) = millis();
+          id(show_card)->execute(0);
+      - if:
+          condition:
+            lambda: "return id(ui_mode) == 9;"
+          then:
+            - lvgl.page.show: cards_page
+  # Another card. It slides in from the side it came from.
+  - id: move_card
+    parameters:
+      step: int
+    then:
+      - lambda: |-
+          id(card_index) = knob::swipe_target(id(card_index), id(target_count_g), step);
+          id(card_turned) = true;
+          id(card_ms) = millis();
+          id(vibe_feel)->execute(knob::VIBE_DIAL);
+          id(show_card)->execute(step);
+  - id: show_card
+    parameters:
+      from: int
+    then:
+      - lambda: |-
+          int i = id(card_index), count = id(target_count_g);
+          lv_label_set_text(id(card_name), knob::favorite_name(id(target_names_g), i).c_str());
+          std::string type = knob::favorite_name(id(target_types_g), i);
+          lv_label_set_text(id(card_type), type.c_str());
+          auto icon = knob::card_icon(type);
+          lv_label_set_text(id(card_symbol), icon == knob::ICON_GROUP ? "\uE32E" : "\uE32D");
+          auto show = [](lv_obj_t *o, bool on) {
+            if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+          };
+          show(id(card_symbol), icon == knob::ICON_SPEAKER || icon == knob::ICON_GROUP);
+          show(id(card_ring), icon == knob::ICON_ALEXA);
+          show(id(card_wiim), icon == knob::ICON_WIIM);
+          int now = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+          lv_label_set_text(id(card_state), i == now ? "SELECTED" : "SPEAKERS");
+          lv_label_set_text(id(card_hint), "Hold to move music here");
+          lv_obj_t *dots[] = {id(cdot_0), id(cdot_1), id(cdot_2), id(cdot_3),
+                              id(cdot_4), id(cdot_5), id(cdot_6), id(cdot_7)};
+          for (int d = 0; d < 8; d++) {
+            if (d < count) lv_obj_remove_flag(dots[d], LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(dots[d], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_bg_color(dots[d], lv_color_hex(d == i ? 0xFFFFFF : 0x4A4A4A), 0);
+          }
+          lv_anim_delete(id(card_box), nullptr);
+          lv_obj_set_style_translate_x(id(card_box), 0, 0);
+          if (from == 0) return;
+          lv_anim_t a;
+          lv_anim_init(&a);
+          lv_anim_set_var(&a, id(card_box));
+          lv_anim_set_values(&a, from > 0 ? 70 : -70, 0);
+          lv_anim_set_duration(&a, 140);
+          lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+          lv_anim_set_exec_cb(&a, [](void *o, int32_t v) {
+            lv_obj_set_style_translate_x((lv_obj_t *) o, v, 0);
+          });
+          lv_anim_start(&a);
+  # Choose the card shown, and with move also bring the music to it. Home
+  # Assistant only hears this, not every card on the way. With stay the card
+  # remains for a few seconds (knob::CARD_LINGER_MS), so it can still be held.
+  - id: choose_card
+    parameters:
+      move: bool
+      stay: bool
+    then:
+      - lambda: |-
+          int i = id(card_index);
+          bool ha = api::global_api_server != nullptr && api::global_api_server->is_connected(true);
+          if (stay && ha) {
+            id(card_turned) = false;
+            id(card_picked) = true;
+            id(card_ms) = millis();
+          } else {
+            id(card_chosen_ms) = millis();
+            id(close_menu)->execute();
+          }
+          if (i < 0 || i >= id(target_count_g)) return;
+          if (!ha) {
+            id(show_toast)->execute("Not connected");
+            return;
+          }
+          int now = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+          if (i != now) {
+            // A turn still waiting to be sent belongs to the old speaker.
+            if (id(pending_steps) != 0 && id(swipe_index) < 0) id(send_turn)->execute();
+            id(pending_steps) = 0;
+            id(turn_base) = -1;
+            id(turn_unconfirmed) = false;
+            id(tap_expect_ms) = id(tap_hold_ms) = 0;
+            id(swipe_index) = i;
+            id(show_speaker)->execute(i, knob::favorite_name(id(target_names_g), i));
+            id(render_volume)->execute();
+            id(send_select)->execute(i);
+            id(swipe_timeout)->execute();
+          }
+          if (id(ui_mode) == 9) id(show_card)->execute(0);  // now "SELECTED"
+          if (move) {
+            id(show_toast)->execute("Moving music...");
+            id(send_action)->execute("move_here");
+            id(move_wait_ms) = millis();
+            id(timer_index) = i;  // the sleep timer goes with the music
+          }
+  - id: send_select
+    parameters:
+      index: int
+    then:
+      - homeassistant.event:
+          event: esphome.volume_knob
+          data:
+            action: select_target
+            index: !lambda "return index;"
+  # The album art over the whole screen, while music plays.
+  - id: open_art
+    then:
+      - lambda: "id(ui_mode) = 8;"
+      - lvgl.page.show:
+          id: art_page
+          animation: FADE_IN
+          time: 300ms
+  # No picture (any more): leave the big one.
+  - id: art_gone
+    then:
+      - lambda: |-
+          id(art_ok) = false;
+          if (id(ui_mode) == 8) id(close_menu)->execute();
   - id: close_menu
     then:
       - lambda: "id(ui_mode) = 0;"
@@ -964,6 +1762,9 @@ script:
           std::string st = id(target_name_g);
           for (auto &c : st) c = toupper((unsigned char) c);
           if (id(volume_g) >= 0) st += " \u00B7 " + std::to_string(id(volume_g)) + "%";
+          if (id(timer_on))
+            st = "MUSIC STOPS IN " +
+                 std::to_string(knob::timer_left((int32_t) (id(timer_end_ms) - millis()))) + " MIN";
           lv_label_set_text(id(clock_status_d), st.c_str());
           lv_label_set_text(id(clock_status_a), st.c_str());
           if (!t.is_valid()) {
@@ -1057,11 +1858,16 @@ script:
                 vrows[i], i == id(vibe_row) ? knob_accent(id(accent_hue))
                                             : lv_color_hex(0x161616), 0);
           }
+          lv_label_set_text(id(strength_val), knob::strength_label(id(vibe_strength)));
+          lv_obj_set_style_border_color(
+              id(vib_row5), id(vibe_row) == knob::VIBE_ROWS ? knob_accent(id(accent_hue))
+                                                            : lv_color_hex(0x161616), 0);
           lv_label_set_text(id(clock_val), id(clock_analog) ? "Analog" : "Digital");
           lv_label_set_text(id(screen_off_val), knob::screen_off_label(id(screen_off_idx)));
           if (id(dim_at_night)) lv_obj_add_state(id(dim_switch), LV_STATE_CHECKED);
           else lv_obj_remove_state(id(dim_switch), LV_STATE_CHECKED);
-          lv_obj_t *drows[] = {id(disp_row0), id(disp_row1), id(disp_row2)};
+          lv_label_set_text(id(sleep_val), knob::sleep_after_label(id(sleep_idx)));
+          lv_obj_t *drows[] = {id(disp_row0), id(disp_row1), id(disp_row2), id(disp_row3), id(disp_row4)};
           for (int i = 0; i < knob::DISPLAY_ROWS; i++)
             lv_obj_set_style_border_color(
                 drows[i], i == id(display_row) ? knob_accent(id(accent_hue))
@@ -1075,7 +1881,7 @@ script:
           lv_label_set_text(id(wifi_val), buf);
           lv_label_set_text(id(ssid_val), id(ssid_txt).state.empty() ? "--" : id(ssid_txt).state.c_str());
           lv_label_set_text(id(ip_val), id(ip_addr).state.empty() ? "--" : id(ip_addr).state.c_str());
-          int pct = knob::battery_percent(id(battery_voltage).state);
+          int pct = knob::battery_meter.percent();
           if (pct < 0) snprintf(buf, sizeof(buf), "--");
           else if (pct > 100) snprintf(buf, sizeof(buf), "Charging");
           else snprintf(buf, sizeof(buf), "%d%%", pct);
@@ -1091,16 +1897,266 @@ script:
             lv_obj_set_style_border_color(
                 rows[i], i == id(settings_row) ? knob_accent(id(accent_hue))
                                                : lv_color_hex(0x161616), 0);
-  # Flip the Power saver row (3).
-  - id: toggle_setting
-    mode: queued
-    parameters:
-      row: int
+  # Handle the touches and lifts queued by the touch task (knob_touch.h),
+  # and follow a finger on the colour ring.
+  - id: read_touch
     then:
       - lambda: |-
-          if (row == 3) {
-            id(wifi_saver) = !id(wifi_saver);
-            knob_apply_wifi_saver(id(wifi_saver));
+          knob_finger::Event e;
+          while (knob_touch_next(e)) {
+            ESP_LOGD("touch", "%s %d,%d, handled after %u ms, %u bytes free", e.down ? "Down" : "Up", e.x, e.y,
+                     (unsigned) (millis() - e.ms), (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            if (e.down) {
+              // Only the Favorites list uses LVGL's own touch handling.
+              if (id(ui_mode) == 1 && !id(screen_off)) knob_finger::lv_down = knob_finger::lv_unseen = true;
+              id(touch_began)->execute(e.x, e.y, e.ms);
+            } else {
+              knob_finger::lv_down = false;
+              id(touch_ended)->execute(e.x, e.y, e.felt);
+            }
+          }
+          if (id(touch_down)) {
+            id(touch_x) = knob_finger::x;
+            id(touch_y) = knob_finger::y;
+            if (id(ring_drag) && id(ui_mode) == 5) {
+              int h = knob::touch_hue(id(touch_x), id(touch_y));
+              if (h != id(accent_hue)) {
+                id(accent_hue) = h;
+                id(apply_theme)->execute();
+              }
+            }
+          }
+          // What a tap on the main screen should feel like: the touch task
+          // plays it as the finger lifts, without waiting for the screen.
+          bool main = id(ui_mode) == 0 && !id(screen_off) && !id(wifi_setup_waiting);
+          knob_finger::tap_play = main && knob::vibe_on(id(vibe_mask), knob::VIBE_PLAY)
+                                     ? knob::vibe_code(knob::VIBE_PLAY, id(vibe_strength)) : 0;
+          knob_finger::tap_skip = main && knob::vibe_on(id(vibe_mask), knob::VIBE_SKIP)
+                                     ? knob::vibe_code(knob::VIBE_SKIP, id(vibe_strength)) : 0;
+  - id: touch_began
+    parameters:
+      x: int
+      y: int
+      at: uint32_t
+    then:
+      - lambda: |-
+          id(last_input_ms) = millis();
+          id(touch_down) = true;
+          id(long_fired) = false;
+          id(touch_start_ms) = at;
+          id(touch_x0) = id(touch_x) = x;
+          id(touch_y0) = id(touch_y) = y;
+          // On a dark screen, the clock or the big album art, a swipe
+          // counts, but a tap only brings the main screen back, so it can't
+          // start or stop music by accident.
+          id(touch_swallowed) = id(screen_off);
+          id(touch_on_clock) = id(screen_off) || id(ui_mode) == 3 || id(ui_mode) == 8;
+          // The clock stays up until the finger lifts: a hold there opens the
+          // sleep timer.
+          id(clock_touch) = !id(screen_off) && id(ui_mode) == 3;
+          // During the sleep timer's fade any touch keeps the music on, and
+          // does nothing else.
+          if (id(fade_ms) != 0) {
+            id(fade_ms) = 0;
+            id(send_action)->execute("sleep_cancel");
+            id(touch_on_clock) = true;
+          }
+          if (id(ui_mode) == 1)
+            id(fav_row_at_press) = lv_roller_get_selected(id(target_roller)->obj);
+          if (id(screen_off)) id(wake_screen)->execute();
+          if (id(ui_mode) == 8) id(close_menu)->execute();
+          // On the colour screen, a touch on the ring picks the hue, and
+          // dragging around it keeps picking.
+          id(ring_drag) = id(ui_mode) == 5 && knob::touch_radius(x, y) >= knob::RING_INNER;
+          if (id(ring_drag)) {
+            id(accent_hue) = knob::touch_hue(x, y);
+            id(apply_theme)->execute();
+          }
+  - id: touch_ended
+    parameters:
+      x: int
+      y: int
+      felt: bool
+    then:
+      - lambda: |-
+          if (!id(touch_down)) return;
+          id(touch_x) = x;
+          id(touch_y) = y;
+          id(touch_down) = false;
+          id(last_input_ms) = millis();
+          if (id(clock_touch) && id(ui_mode) == 3) id(close_menu)->execute();
+          id(clock_touch) = false;
+          // A short hold leaves "Hold..." up; clear it.
+          // While Bluetooth Wi-Fi setup waits, a tap allows it.
+          if (id(wifi_setup_waiting) && wifi::global_wifi_component->is_connected()) {
+            id(wifi_setup_waiting) = false;
+            id(hide_notice)->execute();
+          }
+          if (id(wifi_setup_waiting)) {
+            id(wifi_setup_allowed).publish_state(true);
+            id(wifi_setup_allowed).publish_state(false);
+            return;
+          }
+          if (!id(long_fired)) lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
+          if (id(long_fired)) return;
+          int dx = id(touch_x) - id(touch_x0), dy = id(touch_y) - id(touch_y0);
+          auto g = id(ui_mode) == 0 ? knob::main_gesture(id(touch_y0), dx, dy) : knob::classify(dx, dy);
+          bool across = g == knob::SWIPE_LEFT || g == knob::SWIPE_RIGHT;
+          bool up = g == knob::SWIPE_UP;
+          bool down = g == knob::SWIPE_DOWN;
+          bool tap = g == knob::TAP;
+          if (id(touch_on_clock) && tap) return;
+
+          if (id(ui_mode) == 1) {  // favorites: a drag up or down scrolls (LVGL)
+            // Swipe down goes back, like swipe up leaves Settings: from the
+            // title, or when the list was already at its first row.
+            if (down && (id(touch_y0) < 100 || id(fav_row_at_press) == 0)) {
+              id(close_menu)->execute();
+              return;
+            }
+            if (tap) id(pick_favorite)->execute();
+            return;
+          }
+          if (id(ui_mode) == 2) {  // settings
+            if (up) { id(close_menu)->execute(); return; }
+            if (tap) {
+              // A tap picks the row; on an on/off row it also flips it.
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0) {
+                id(settings_row) = r;
+                if (r == 1) { id(open_vibe)->execute(); return; }
+                if (r == 2) { id(open_display)->execute(); return; }
+                if (r == 4) { id(open_colour)->execute(); return; }
+                if (r == 5) { id(open_about)->execute(); return; }
+                if (r == 3) { id(open_timer)->execute(); return; }
+              }
+              id(refresh_settings)->execute();
+            }
+            return;
+          }
+          if (id(ui_mode) == 5) {  // colour: a swipe up or a tap in the middle goes back
+            bool was_drag = id(ring_drag);
+            id(ring_drag) = false;
+            if (was_drag) return;
+            if (up || tap) id(back_to_settings)->execute();
+            return;
+          }
+          if (id(ui_mode) == 4) {  // about: a swipe up or a tap goes back
+            if (up || tap) id(back_to_settings)->execute();
+            return;
+          }
+          if (id(ui_mode) == 7) {  // vibration: a swipe up goes back, a tap flips a row
+            if (up) { id(back_to_settings)->execute(); return; }
+            if (tap) {
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0 && r <= knob::VIBE_ROWS) {
+                id(vibe_row) = r;
+                id(vibe_change)->execute(r);
+              }
+              id(refresh_settings)->execute();
+            }
+            return;
+          }
+          if (id(ui_mode) == 6) {  // display: a swipe up goes back, a tap changes a row
+            if (up) { id(back_to_settings)->execute(); return; }
+            if (tap) {
+              int r = knob::settings_row_at(id(touch_y0));
+              if (r >= 0 && r < knob::DISPLAY_ROWS) {
+                id(display_row) = r;
+                id(display_change)->execute(r, 1);
+              }
+              id(refresh_settings)->execute();
+            }
+            return;
+          }
+
+          if (id(ui_mode) == 10 || id(ui_mode) == 11) {  // a spot, or the sleep timer
+            // A tap uses the number shown; a swipe leaves without it.
+            id(pick_ms) = millis();
+            if (tap) {
+              id(vibe_feel)->execute(knob::VIBE_PLAY);
+              id(use_pick)->execute();
+            } else {
+              id(card_chosen_ms) = millis();
+              id(close_menu)->execute();
+            }
+            return;
+          }
+          if (id(ui_mode) == 9) {  // speaker cards
+            id(card_ms) = millis();
+            lv_label_set_text(id(card_hint), "Hold to move music here");
+            if (up || down) { id(close_menu)->execute(); return; }
+            // A swipe, or a tap on the edge of a neighbour, moves one card.
+            if (across) { id(move_card)->execute(g == knob::SWIPE_LEFT ? 1 : -1); return; }
+            if (!tap) return;
+            if (id(touch_x0) < 50) { id(move_card)->execute(-1); return; }
+            if (id(touch_x0) > 310) { id(move_card)->execute(1); return; }
+            id(vibe_feel)->execute(knob::VIBE_PLAY);
+            id(choose_card)->execute(false, false);
+            return;
+          }
+
+          // Main screen.
+          if (across) {
+            id(swipe_speaker)->execute(g == knob::SWIPE_LEFT ? 1 : -1);
+            return;
+          }
+          if (down && id(touch_y0) < 80) { id(open_settings)->execute(); return; }
+          if (up) { id(open_favorites)->execute(); return; }
+          if (!tap) {
+            if (id(touch_swallowed)) return;
+            id(show_toast)->execute("Not a tap or swipe");
+            return;
+          }
+          // Taps on the left and right edges skip tracks, on the speaker's
+          // name open the speaker cards; anywhere else plays or pauses.
+          // A tap on the song's bar or title picks a spot in it, when its
+          // length is known.
+          auto zone = knob::main_tap_zone(id(touch_x0), id(touch_y0));
+          if (zone == knob::ZONE_SONG && (id(song_dur) <= 0 || id(swipe_index) >= 0))
+            zone = knob::ZONE_PLAY_PAUSE;
+          switch (zone) {
+            case knob::ZONE_SONG:
+              if (!felt) id(vibe_feel)->execute(knob::VIBE_PLAY);
+              if (id(song_can)) id(open_seek)->execute();
+              else id(show_toast)->execute("Can't jump in this song");
+              break;
+            // Each can be switched off in Settings → Vibration.
+            case knob::ZONE_PREVIOUS:
+              if (!felt) id(vibe_feel)->execute(knob::VIBE_SKIP);
+              id(send_action)->execute("previous_track");
+              break;
+            case knob::ZONE_NEXT:
+              if (!felt) id(vibe_feel)->execute(knob::VIBE_SKIP);
+              id(send_action)->execute("next_track");
+              break;
+            case knob::ZONE_SPEAKER:
+              if (!felt) id(vibe_feel)->execute(knob::VIBE_PLAY);
+              id(open_cards)->execute();
+              break;
+            default:
+              if (!felt) id(vibe_feel)->execute(knob::VIBE_PLAY);
+              // Animate now rather than when Home Assistant confirms.
+              // Just swiped: whether the new speaker plays isn't known yet.
+              if (id(swipe_index) >= 0 || !id(status_fresh)) {
+                id(send_press)->execute("");
+                break;
+              }
+              {
+                bool now_playing = id(tap_hold_ms) != 0 ? id(tap_expect_playing) : id(playing_g);
+                bool want = knob::tap_wants_play(now_playing, id(tap_expect_ms) != 0);
+                if (api::global_api_server != nullptr &&
+                    api::global_api_server->is_connected() &&
+                    strlen(lv_label_get_text(id(title_label))) > 0) {
+                  id(tap_expect_playing) = want;
+                  id(tap_expect_ms) = millis() | 1;
+                  id(tap_hold_ms) = 0;
+                  id(state_pulse)->execute(want);
+                  id(tap_unconfirmed)->execute();
+                }
+                id(send_press)->execute(want ? "play" : "pause");
+              }
+              break;
           }
   # One dial click. What it does depends on the screen.
   - id: dial_step
@@ -1111,6 +2167,12 @@ script:
     then:
       - lambda: |-
           id(last_input_ms) = millis();
+          bool fading = id(fade_ms) != 0;
+          if (fading) {  // the sleep timer's fade: keep the music on
+            id(fade_ms) = 0;
+            id(card_chosen_ms) = millis();
+            id(send_action)->execute("sleep_cancel");
+          }
           if (id(screen_off)) {
             // The first click after the screen was off only wakes it.
             id(wake_screen)->execute();
@@ -1121,7 +2183,12 @@ script:
             id(close_menu)->execute();
             return;
           }
+          if (fading) return;
           switch (id(ui_mode)) {
+            case 10:
+            case 11:
+              id(move_pick)->execute(step);
+              break;
             case 6:
               id(display_change)->execute(id(display_row), step);
               id(refresh_settings)->execute();
@@ -1130,13 +2197,22 @@ script:
               id(vibe_change)->execute(id(vibe_row));
               id(refresh_settings)->execute();
               break;
+            case 9:
+              id(move_card)->execute(step);
+              break;
             case 5:
               id(accent_hue) = knob::wrap_hue(id(accent_hue) + step * 5);
               id(apply_theme)->execute();
               break;
             case 0:
-              if (id(turn_base) < 0) { id(turn_base) = id(volume_g); id(turn_total) = 0; }
-              id(turn_total) += step;
+            case 8:  // the big album art has its own volume ring
+              if (millis() - id(card_chosen_ms) < knob::CARD_GUARD_MS) break;
+              // Just swiped: the new speaker's volume isn't known yet, so the
+              // turn waits for it (show_status).
+              if (id(swipe_index) < 0) {
+                if (id(turn_base) < 0) { id(turn_base) = id(volume_g); id(turn_total) = 0; }
+                id(turn_total) += step;
+              }
               id(last_turn_ms) = millis();
               id(pending_steps) += step;
               id(show_volume)->execute();
@@ -1160,8 +2236,6 @@ script:
                 auto call = id(backlight).turn_on();
                 call.set_brightness(b);
                 call.perform();
-              } else {
-                id(toggle_setting)->execute(id(settings_row));
               }
               id(refresh_settings)->execute();
               break;
@@ -1213,19 +2287,33 @@ image:
     url: http://homeassistant.local:8123/
     format: JPEG
     type: RGB565
-    resize: 172x172
+    # Fills the screen; the main screen shows a smaller copy (knob_art.h).
+    resize: 360x360
     update_interval: never
+    # Not kept if the song has changed since: Home Assistant sends the
+    # picture of the moment, whatever the link says, so it could be the new
+    # song's, filed under the old one. load_art fetches the new one next.
     on_download_finished:
-      - lvgl.image.update:
-          id: art_img
-          src: album_art
-      - lvgl.widget.show: art_img
-      - lvgl.widget.hide: [art_placeholder, art_failed]
+      - lambda: |-
+          if (id(art_fetch_g) != id(art_path_g)) return;
+          knob_cover_keep(id(art_fetch_g), id(album_art).get_lv_image_dsc());
+          id(show_cover)->execute();
     # The download failed (usually a slow network): the music note stays,
     # with a quiet line under it so a missing cover doesn't look like a bug.
     on_error:
-      - lvgl.widget.hide: art_img
-      - lvgl.widget.show: [art_placeholder, art_failed]
+      - if:
+          condition:
+            lambda: "return id(art_fetch_g) == id(art_path_g) && !id(art_ok);"
+          then:
+            - lvgl.widget.hide: art_img
+            - lvgl.widget.show: [art_placeholder, art_failed]
+            - script.execute: art_gone
+            - if:
+                condition:
+                  lambda: "return !id(art_retried);"
+                then:
+                  - lambda: "id(art_retried) = true;"
+                  - script.execute: retry_art
 
 # Touch: CST816 on I2C. Gestures are worked out here rather than with
 # LVGL buttons, so one touch only ever sends one event.
@@ -1235,181 +2323,17 @@ i2c:
   scl: GPIO12
   frequency: 400kHz
 
-# DRV2605 haptic driver, on the touch chip's bus.
-i2c_device:
-  - id: haptic
-    i2c_id: touch_i2c
-    address: 0x5A
-
+# The DRV2605 vibration driver is on the same bus (knob_touch.h).
 touchscreen:
   - platform: cst816
     id: knob_touch
     i2c_id: touch_i2c
-    interrupt_pin: GPIO9
+    interrupt_pin:
+      number: GPIO9
+      # Also wakes the knob from deep sleep.
+      allow_other_uses: true
     reset_pin: GPIO10
-    on_touch:
-      - lambda: |-
-          id(last_input_ms) = millis();
-          id(touch_down) = true;
-          id(long_fired) = false;
-          id(touch_start_ms) = millis();
-          id(touch_x0) = id(touch_x) = touch.x;
-          id(touch_y0) = id(touch_y) = touch.y;
-          // The first touch on a dark screen only wakes it. On the clock a
-          // swipe still counts (it changes the speaker), but a tap only
-          // closes the clock, so it can't start or stop music by accident.
-          id(touch_swallowed) = id(screen_off);
-          id(touch_on_clock) = id(ui_mode) == 3;
-          if (id(ui_mode) == 1)
-            id(fav_row_at_press) = lv_roller_get_selected(id(target_roller)->obj);
-          if (id(screen_off)) id(wake_screen)->execute();
-          if (id(ui_mode) == 3) id(close_menu)->execute();
-          // On the colour screen, a touch on the ring picks the hue, and
-          // dragging around it keeps picking.
-          id(ring_drag) = id(ui_mode) == 5 && knob::touch_radius(touch.x, touch.y) >= knob::RING_INNER;
-          if (id(ring_drag)) {
-            id(accent_hue) = knob::touch_hue(touch.x, touch.y);
-            id(apply_theme)->execute();
-          }
-    on_update:
-      - lambda: |-
-          if (!touches.empty()) {
-            id(touch_x) = touches[0].x;
-            id(touch_y) = touches[0].y;
-            if (id(ring_drag) && id(ui_mode) == 5) {
-              int h = knob::touch_hue(touches[0].x, touches[0].y);
-              if (h != id(accent_hue)) {
-                id(accent_hue) = h;
-                id(apply_theme)->execute();
-              }
-            }
-          }
-    on_release:
-      - lambda: |-
-          if (!id(touch_down)) return;
-          id(touch_down) = false;
-          id(last_input_ms) = millis();
-          // A short hold leaves "Hold..." up; clear it.
-          // While Bluetooth Wi-Fi setup waits, a tap allows it.
-          if (id(wifi_setup_waiting) && wifi::global_wifi_component->is_connected()) {
-            id(wifi_setup_waiting) = false;
-            id(hide_notice)->execute();
-          }
-          if (id(wifi_setup_waiting)) {
-            id(wifi_setup_allowed).publish_state(true);
-            id(wifi_setup_allowed).publish_state(false);
-            return;
-          }
-          if (!id(long_fired)) lv_obj_add_flag(id(toast_label), LV_OBJ_FLAG_HIDDEN);
-          if (id(touch_swallowed) || id(long_fired)) return;
-          auto g = knob::classify(id(touch_x) - id(touch_x0), id(touch_y) - id(touch_y0));
-          bool across = g == knob::SWIPE_LEFT || g == knob::SWIPE_RIGHT;
-          bool up = g == knob::SWIPE_UP;
-          bool down = g == knob::SWIPE_DOWN;
-          bool tap = g == knob::TAP;
-          if (id(touch_on_clock) && tap) return;
-
-          if (id(ui_mode) == 1) {  // favorites: a drag up or down scrolls (LVGL)
-            // Swipe down goes back, like swipe up leaves Settings: from the
-            // title, or when the list was already at its first row.
-            if (down && (id(touch_y0) < 100 || id(fav_row_at_press) == 0)) {
-              id(close_menu)->execute();
-              return;
-            }
-            if (tap) id(pick_favorite)->execute();
-            return;
-          }
-          if (id(ui_mode) == 2) {  // settings
-            if (up) { id(close_menu)->execute(); return; }
-            if (tap) {
-              // A tap picks the row; on an on/off row it also flips it.
-              int r = knob::settings_row_at(id(touch_y0));
-              if (r >= 0) {
-                id(settings_row) = r;
-                if (r == 1) { id(open_vibe)->execute(); return; }
-                if (r == 2) { id(open_display)->execute(); return; }
-                if (r == 4) { id(open_colour)->execute(); return; }
-                if (r == 5) { id(open_about)->execute(); return; }
-                if (r > 0) id(toggle_setting)->execute(r);
-              }
-              id(refresh_settings)->execute();
-            }
-            return;
-          }
-          if (id(ui_mode) == 5) {  // colour: a swipe up or a tap in the middle goes back
-            bool was_drag = id(ring_drag);
-            id(ring_drag) = false;
-            if (was_drag) return;
-            if (up || tap) id(back_to_settings)->execute();
-            return;
-          }
-          if (id(ui_mode) == 4) {  // about: a swipe up or a tap goes back
-            if (up || tap) id(back_to_settings)->execute();
-            return;
-          }
-          if (id(ui_mode) == 7) {  // vibration: a swipe up goes back, a tap flips a row
-            if (up) { id(back_to_settings)->execute(); return; }
-            if (tap) {
-              int r = knob::settings_row_at(id(touch_y0));
-              if (r >= 0 && r < knob::VIBE_ROWS) {
-                id(vibe_row) = r;
-                id(vibe_change)->execute(r);
-              }
-              id(refresh_settings)->execute();
-            }
-            return;
-          }
-          if (id(ui_mode) == 6) {  // display: a swipe up goes back, a tap changes a row
-            if (up) { id(back_to_settings)->execute(); return; }
-            if (tap) {
-              int r = knob::settings_row_at(id(touch_y0));
-              if (r >= 0 && r < knob::DISPLAY_ROWS) {
-                id(display_row) = r;
-                id(display_change)->execute(r, 1);
-              }
-              id(refresh_settings)->execute();
-            }
-            return;
-          }
-
-          // Main screen.
-          if (across) {
-            id(vibe_feel)->execute(knob::VIBE_SWIPE);
-            id(send_action)->execute(g == knob::SWIPE_LEFT ? "next_target" : "previous_target");
-            return;
-          }
-          if (down && id(touch_y0) < 80) { id(open_settings)->execute(); return; }
-          if (up) { id(open_favorites)->execute(); return; }
-          if (!tap) {
-            id(show_toast)->execute("Not a tap or swipe");
-            return;
-          }
-          // Taps on the left and right edges skip tracks; anywhere else
-          // plays or pauses.
-          switch (knob::main_tap_zone(id(touch_x0), id(touch_y0))) {
-            // Each can be switched off in Settings → Vibration.
-            case knob::ZONE_PREVIOUS:
-              id(vibe_feel)->execute(knob::VIBE_SKIP);
-              id(send_action)->execute("previous_track");
-              break;
-            case knob::ZONE_NEXT:
-              id(vibe_feel)->execute(knob::VIBE_SKIP);
-              id(send_action)->execute("next_track");
-              break;
-            default:
-              id(vibe_feel)->execute(knob::VIBE_PLAY);
-              // Animate now rather than when Home Assistant confirms.
-              if (api::global_api_server != nullptr &&
-                  api::global_api_server->is_connected() &&
-                  strlen(lv_label_get_text(id(title_label))) > 0) {
-                id(tap_expect_playing) = !id(playing_g);
-                id(tap_expect_ms) = millis();
-                id(state_pulse)->execute(id(tap_expect_playing));
-                id(tap_unconfirmed)->execute();
-              }
-              id(send_action)->execute("press");
-              break;
-          }
+    # Touches are read by knob_touch.h and handled in read_touch.
 
 # Dial: not a quadrature encoder. Each detent sends one pulse on one pin:
 # GPIO 8 for clockwise, GPIO 7 for anticlockwise (10k pull-ups on the
@@ -1420,25 +2344,32 @@ binary_sensor:
     id: usb_power
     name: USB power
     device_class: plug
-    lambda: "return knob::battery_percent(id(battery_voltage).state) > 100;"
+    lambda: |-
+      if (id(usb_now) < 0) return {};
+      return id(usb_now) == 1;
   # Pulsed on by a tap while Bluetooth Wi-Fi setup waits for permission.
   - platform: template
     id: wifi_setup_allowed
     internal: true
 
 interval:
-  # Dial detents counted by the interrupt since the last run. A fast turn
+  # Touches, then dial detents counted since the last run. A fast turn
   # arrives as one larger step.
-  - interval: 20ms
+  - interval: 10ms
     then:
       - lambda: |-
-          int n = knob_dial_take();
+          id(read_touch)->execute();
+          int n = knob_dial_take(), cards = knob_dial_take_cards();
+          if (n != 0)
+            ESP_LOGD("dial", "%d clicks (%d on the cards), %u ms after the one before, %u ms long", n, cards,
+                     (unsigned) knob_dial::last_gap.load(), (unsigned) knob_dial::last_width.load());
+          if (id(ui_mode) == 9) n = cards;
           if (n != 0) id(dial_step)->execute(n);
   # The playing wave, about 15 frames a second, only while it's on screen.
   - interval: 66ms
     then:
       - lambda: |-
-          if (id(screen_off) || id(ui_mode) != 0 || !id(playing_g)) return;
+          if (id(screen_off) || id(ui_mode) != 0 || lv_obj_has_flag(id(wave_box), LV_OBJ_FLAG_HIDDEN)) return;
           if (lv_obj_has_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN)) return;
           id(update_wave)->execute();
   # Send the detents added up since the last turn, at most every 200 ms,
@@ -1451,6 +2382,15 @@ interval:
               millis() - id(volume_shown_ms) > 3000) {
             lv_obj_add_flag(id(volume_box), LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(id(swipe_hint), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(id(art_volume), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(id(art_title), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(id(art_artist), LV_OBJ_FLAG_HIDDEN);
+          }
+          // The speaker has settled after a tap: show what it says again.
+          if (id(tap_hold_ms) != 0 && millis() - id(tap_hold_ms) > 2500) {
+            id(tap_hold_ms) = 0;
+            if (id(playing_g) != id(tap_expect_playing) && !id(state_pulse)->is_running())
+              id(settle_overlay)->execute();
           }
           // No confirmation in time: stop waiting for it.
           if (id(turn_unconfirmed) && millis() - id(turn_sent_ms) >= knob::TURN_ACK_MS) {
@@ -1469,47 +2409,62 @@ interval:
       - if:
           condition:
             lambda: |-
-              if (id(pending_steps) == 0) return false;
+              if (id(pending_steps) == 0 || id(swipe_index) >= 0) return false;
               if (id(turn_unconfirmed) &&
                   millis() - id(turn_sent_ms) < knob::TURN_ACK_MS) return false;
               return true;
           then:
-            - lambda: |-
-                id(sent_steps) = id(pending_steps);
-                id(pending_steps) = 0;
-            - if:
-                condition: api.connected
-                then:
-                  - lambda: |-
-                      id(turn_unconfirmed) = true;
-                      id(turn_sent_ms) = millis();
-                  - homeassistant.event:
-                      event: esphome.volume_knob
-                      data:
-                        action: rotate
-                        steps: !lambda "return id(sent_steps);"
-                        # The whole turn, so the blueprint can set an exact
-                        # level instead of stepping from a stale volume.
-                        turn_base: !lambda "return id(turn_base);"
-                        turn_total: !lambda "return id(turn_total);"
-                else:
-                  - lambda: |-
-                      id(sent_steps) = 0;
-                      id(render_volume)->execute();
-                  - script.execute:
-                      id: show_toast
-                      text: "Not connected"
+            - script.execute: send_turn
   # Long press: held 0.6 s without moving more than 40 px, on the main
   # screen. Shows "Hold to move here" from 0.25 s so it is clear the hold
   # counts; at 0.6 s it asks Home Assistant to move the music here.
   - interval: 50ms
     then:
       - lambda: |-
-          if (!id(touch_down) || id(long_fired) || id(touch_swallowed)) return;
-          if (id(ui_mode) != 0) return;
-          if (knob::classify(id(touch_x) - id(touch_x0),
-                             id(touch_y) - id(touch_y0)) != knob::TAP) return;
-          uint32_t held = millis() - id(touch_start_ms);
+          // A finger that already lifted while the screen was busy isn't a hold.
+          id(read_touch)->execute();
+          // Not when the finger landed on a dark screen, the clock or the
+          // big album art: picking the knob up shouldn't move the music.
+          if (id(ui_mode) == 9 && !id(touch_down)) {
+            auto a = knob::card_action(id(card_turned), id(card_picked), millis() - id(card_ms));
+            if (a == knob::CARD_CHOOSE) {
+              id(choose_card)->execute(false, true);
+            } else if (a == knob::CARD_CLOSE) {
+              id(card_chosen_ms) = millis();
+              id(close_menu)->execute();
+            }
+            return;
+          }
+          // A spot in the song or a sleep time: used once the dial rests.
+          if ((id(ui_mode) == 10 || id(ui_mode) == 11) && !id(touch_down)) {
+            uint32_t rest = millis() - id(pick_ms);
+            if (rest >= (id(pick_turned) ? knob::PICK_SETTLE_MS : knob::PICK_CLOSE_MS))
+              id(use_pick)->execute();
+            return;
+          }
+          // A hold on the clock opens the sleep timer.
+          if (id(touch_down) && id(clock_touch) && !id(long_fired) && id(ui_mode) == 3 &&
+              knob::classify(id(touch_x) - id(touch_x0), id(touch_y) - id(touch_y0)) == knob::TAP) {
+            int32_t held = (int32_t) (millis() - id(touch_start_ms));
+            if (held >= 600) {
+              id(long_fired) = true;
+              id(vibe_feel)->execute(knob::VIBE_HOLD);
+              id(open_timer)->execute();
+            } else if (held >= 250) {
+              lv_label_set_text(id(clock_status_d), "HOLD FOR SLEEP TIMER");
+              lv_label_set_text(id(clock_status_a), "HOLD FOR SLEEP TIMER");
+            }
+            return;
+          }
+          if (!id(touch_down) || id(long_fired) || id(touch_on_clock)) return;
+          if (id(ui_mode) != 0 && id(ui_mode) != 9) return;
+          if (knob::main_gesture(id(touch_y0), id(touch_x) - id(touch_x0),
+                                 id(touch_y) - id(touch_y0)) != knob::TAP) return;
+          int32_t held = (int32_t) (millis() - id(touch_start_ms));
+          if (held >= 250 && held < 600 && id(ui_mode) == 9) {
+            lv_label_set_text(id(card_hint), "Keep holding...");
+            return;
+          }
           if (held >= 250 && held < 600) {
             lv_obj_set_width(id(toast_label), LV_SIZE_CONTENT);
             lv_label_set_text(id(toast_label), "Hold to move here");
@@ -1519,30 +2474,124 @@ interval:
           if (held < 600) return;
           id(long_fired) = true;
           id(vibe_feel)->execute(knob::VIBE_HOLD);
+          if (id(ui_mode) == 9) { id(choose_card)->execute(true, false); return; }
           id(show_toast)->execute("Moving music...");
           id(send_action)->execute("move_here");
           if (api::global_api_server->is_connected()) id(move_wait_ms) = millis();
+          id(timer_index) = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
   # Menus close, and the screen turns off, when nothing is touched.
   - interval: 1s
     then:
       - lambda: |-
+          // Carried to another room: look for a closer access point
+          // (knob_logic.h), but not while the knob is being used.
+          static knob::RoamWatch roam;
+          static uint32_t roam_ms = 0;
+          if (!wifi::global_wifi_component->is_connected()) {
+            roam.reset();
+          } else if (millis() - roam_ms >= 5000) {
+            roam_ms = millis();
+            bool busy = id(touch_down) || millis() - id(last_input_ms) < 3000 ||
+                        id(move_wait_ms) != 0 || id(album_art).is_decoding();
+            if (roam.update(wifi::global_wifi_component->wifi_rssi(), busy, millis())) {
+              ESP_LOGI("knob", "Signal down to %.0f dBm: looking for closer Wi-Fi", roam.now);
+              wifi::global_wifi_component->force_roam_check();
+            }
+          }
           // A hold that Home Assistant never answered: most likely its
-          // blueprint is older than this knob.
-          if (id(move_wait_ms) && millis() - id(move_wait_ms) > 6000) {
+          // blueprint is older than this knob. (It can take 7 s: Spotify
+          // may have to be asked again.)
+          if (id(move_wait_ms) && millis() - id(move_wait_ms) > 10000) {
             id(move_wait_ms) = 0;
             id(show_toast)->execute("No answer. Update the blueprint");
           }
+          // The sleep timer. Without Home Assistant it keeps trying, for up
+          // to 10 minutes.
+          id(show_timer)->execute();
+          if (id(timer_on) && (int32_t) (millis() - id(timer_end_ms)) >= 0) {
+            if (api::global_api_server != nullptr && api::global_api_server->is_connected(true)) {
+              id(timer_on) = false;
+              id(fade_ms) = millis() | 1;
+              id(send_sleep_stop)->execute();
+            } else if (millis() - id(timer_end_ms) > 600000) {
+              id(timer_on) = false;
+            }
+          }
+          if (id(fade_ms) != 0 && millis() - id(fade_ms) > 25000) id(fade_ms) = 0;
+          // The song's position: moved on every second while it shows, and
+          // asked for after a change and every 30 s. A blueprint that never
+          // answers (before 0.13) is left alone after three tries.
+          if (!id(screen_off) && !id(touch_down) &&
+              (id(ui_mode) == 0 || id(ui_mode) == 8 || id(ui_mode) == 10)) {
+            if (id(song_dur) > 0) id(render_progress)->execute();
+            if (id(song_due_ms) != 0 && (int32_t) (millis() - id(song_due_ms)) >= 0) {
+              id(song_due_ms) = id(playing_g) ? (millis() + 30000) | 1 : 0;
+              if (!id(song_title_g).empty() && id(song_asks) < 3 && id(status_fresh) &&
+                  api::global_api_server != nullptr && api::global_api_server->is_connected(true)) {
+                id(song_asks) += 1;
+                id(send_action)->execute("progress");
+              }
+            }
+          }
+          // After an empty-battery sleep: stay up only on USB power or a
+          // recovered battery (knob_sleep.h).
+          // Woken by a touch or a turn instead: stay up, and let the low
+          // battery check below decide again.
+          if (knob_empty_sleep && !knob_dark_start) knob_empty_sleep = false;
+          if (knob_empty_sleep) {
+            int a = knob::empty_wake_action(id(usb_now), id(battery_voltage).state);
+            if (a == 1 && !id(sleep_empty)->is_running() && !id(go_to_sleep)->is_running())
+              id(sleep_empty)->execute();
+            if (a != 0) return;
+            knob_empty_sleep = false;
+            if (knob_dark_start) {
+              knob_release_backlight();
+              id(last_input_ms) = millis();
+              id(wake_screen)->execute();
+            }
+          }
+          // A finger that never lifted (a missed touch report) would keep the
+          // knob awake until the battery is flat.
+          if (id(touch_down) && millis() - id(touch_start_ms) > 60000) {
+            id(touch_down) = false;
+            id(ring_drag) = false;
+          }
+          if (id(fav_waiting)) id(take_favorites)->execute();
+          // Deep sleep on battery after Settings → Display → Sleep after.
+          if (!id(go_to_sleep)->is_running() && !id(touch_down) &&
+              !id(timer_on) && id(fade_ms) == 0 &&
+              knob::should_sleep(millis() - id(last_input_ms), millis(), id(sleep_idx),
+                                 id(usb_now)) &&
+              knob_wake_pins_idle()) {
+            id(go_to_sleep)->execute(false);
+            return;
+          }
+          // The backlight can also be switched from Home Assistant: keep the
+          // screen's own state in step with it.
+          bool lit = id(backlight).remote_values.is_on();
+          if (lit && id(screen_off)) {
+            id(last_input_ms) = millis();
+            id(wake_screen)->execute();
+          } else if (!lit && !id(screen_off)) {
+            id(sleep_screen)->execute();
+          }
           if (id(screen_off) || id(touch_down)) return;
+          if (id(low_due) && id(ui_mode) == 0) {
+            id(low_due) = false;
+            id(show_toast)->execute("Battery low. Plug in soon");
+          }
           uint32_t idle = millis() - id(last_input_ms);
-          uint32_t clock_after =
-              (id(playing_g) ? ${clock_timeout} : ${clock_idle_timeout}) * 1000UL;
-          if (id(ui_mode) >= 1 && id(ui_mode) != 3 && idle > ${menu_timeout} * 1000UL) {
+          int view = knob::idle_view(id(ui_mode), idle, id(playing_g) && id(art_ok),
+                                     ${art_timeout} * 1000UL, ${clock_timeout} * 1000UL);
+          if (id(ui_mode) >= 1 && id(ui_mode) != 3 && id(ui_mode) != 8 && idle > ${menu_timeout} * 1000UL) {
             id(close_menu)->execute();
           } else if (knob::screen_off_seconds(id(screen_off_idx)) > 0 &&
                      idle > knob::screen_off_seconds(id(screen_off_idx)) * 1000UL) {
             id(sleep_screen)->execute();
-          } else if (id(ui_mode) == 0 && idle > clock_after) {
+          } else if (view == 3) {
             id(open_clock)->execute();
+          } else if (view == 8) {
+            id(open_art)->execute();
           } else if (id(ui_mode) == 2 || id(ui_mode) == 4) {
             id(refresh_settings)->execute();
           } else if (id(ui_mode) == 3) {
@@ -1567,21 +2616,41 @@ sensor:
       - lambda: |-
           int was = id(usb_now);
           id(usb_now) = knob::usb_state(was, x * 2.0f);
-          if (was == 0 && id(usb_now) == 1) {
-            id(haptic_play)->execute(false, 1, true);
+          // Woken by USB power: say so. If there is none, don't trust that
+          // wake again until USB is seen.
+          bool woken = was < 0 && knob_usb_wake;
+          if (woken) ESP_LOGI("power", "Woken by USB power, rail %.2f V", x * 2.0f);
+          if (id(usb_now) == 1) knob_usb_watch_bad = false;
+          else if (woken) knob_usb_watch_bad = true;
+          if (id(usb_now) == 1 && (was == 0 || woken)) {
+            knob_buzz(knob::buzz_code(false, 1, true));
             id(last_input_ms) = millis();
             if (id(screen_off)) id(wake_screen)->execute();
             if (id(ui_mode) == 0) id(show_toast)->execute("Charging");
           }
+          // Unplugged: start the Sleep after time now. Hours idle on the
+          // charger would otherwise put the knob to sleep at once.
+          if (was == 1 && id(usb_now) == 0) id(last_input_ms) = millis();
     filters:
       - multiply: 2.0
       # Average 30 s of readings so the percentage doesn't jump with load
-      # (the screen and Wi-Fi draw changes the rail voltage a little).
-      - sliding_window_moving_average:
-          window_size: 6
-          send_every: 1
+      # (the screen and Wi-Fi draw changes the rail voltage a little). It
+      # starts over when USB power comes or goes, and the meter shows "--"
+      # until the new readings agree.
+      - lambda: "return knob::battery_meter.add(x, id(usb_now));"
     on_value:
       - script.execute: update_battery
+      # Low battery: a warning under 3.6 V, deep sleep under 3.4 V.
+      - lambda: |-
+          int a = knob::battery_meter.settled
+                      ? knob::battery_check(x, id(usb_now), id(low_count), id(low_warned))
+                      : knob::BATT_OK;
+          if (id(usb_now) == 1) id(low_due) = false;
+          if (a == knob::BATT_WARN)
+            id(low_due) = true;  // shown once the main screen is lit
+          else if (a == knob::BATT_EMPTY && !knob_empty_sleep &&
+                   !id(sleep_empty)->is_running() && !id(go_to_sleep)->is_running())
+            id(sleep_empty)->execute();
   - platform: template
     id: battery_level
     name: Battery
@@ -1592,7 +2661,7 @@ sensor:
     update_interval: 60s
     # Unknown on USB power: the rail is then the charger, not the battery.
     lambda: |-
-      int pct = knob::battery_percent(id(battery_voltage).state);
+      int pct = knob::battery_meter.percent();
       return (pct < 0 || pct > 100) ? NAN : (float) pct;
   # The sun's elevation from Home Assistant's sun integration, for Dim at
   # night. Unknown (no dimming) without it.
@@ -1651,7 +2720,18 @@ font:
     id: inter_26b
     size: 26
     bpp: 4
-    glyphs: "0123456789-"
+    glyphs: "0123456789-%"
+  - file: "gfonts://Inter@600"
+    id: inter_24b
+    size: 24
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  # Speaker (E32D) and speaker group (E32E), for the speaker cards.
+  - file: "gfonts://Material+Symbols+Outlined"
+    id: symbols_56
+    size: 56
+    bpp: 4
+    glyphs: ["\uE32D", "\uE32E"]
   - file: "gfonts://Inter@300"
     id: inter_88l
     size: 88
@@ -1748,6 +2828,12 @@ lvgl:
                   text_font: montserrat_12
                   text_color: 0x8A8A8A
                   text: ""
+              # A bell and the minutes left on the sleep timer.
+              - label:
+                  id: timer_label
+                  text_font: montserrat_12
+                  text_color: 0x8A8A8A
+                  text: ""
         - label:
             id: target_label
             align: TOP_MID
@@ -1812,9 +2898,8 @@ lvgl:
             id: art_img
             align: CENTER
             y: -20
+            # Its corners are rounded when it is made (knob_art.h).
             src: album_art
-            radius: 14
-            clip_corner: true
             hidden: true
             clickable: false
         # Paused: the art dims under a play symbol (a tap plays). Pausing and
@@ -1853,6 +2938,24 @@ lvgl:
             text_color: 0x5C5C5C
             text_font: montserrat_20
             text: ""
+        # How far the song is. A tap on it, or on the title, picks a spot.
+        - bar:
+            id: song_bar
+            align: TOP_MID
+            y: 250
+            width: 172
+            height: 4
+            min_value: 0
+            max_value: 172
+            value: 0
+            bg_color: 0x2A2A2A
+            bg_opa: COVER
+            radius: 2
+            hidden: true
+            clickable: false
+            indicator:
+              bg_color: 0xD9D9D9
+              radius: 2
         - label:
             id: title_label
             align: TOP_MID
@@ -1960,6 +3063,346 @@ lvgl:
             pad_bottom: 5
             text: ""
             hidden: true
+
+    # The album art over the whole screen, with the song at the bottom.
+    - id: art_page
+      bg_color: 0x000000
+      widgets:
+        - image:
+            id: art_big
+            align: CENTER
+            src: album_art
+            clickable: false
+        # Darker towards the bottom, so the song reads on any cover.
+        - obj:
+            align: BOTTOM_MID
+            width: 360
+            height: 180
+            radius: 0
+            border_width: 0
+            pad_all: 0
+            bg_color: 0x000000
+            bg_grad_color: 0x000000
+            bg_grad_dir: VER
+            bg_opa: COVER
+            bg_main_opa: TRANSP
+            bg_grad_opa: COVER
+            clickable: false
+            scrollable: false
+        # Volume, as on the main screen.
+        - arc:
+            id: art_arc
+            align: CENTER
+            width: 346
+            height: 346
+            start_angle: 135
+            end_angle: 45
+            min_value: 0
+            max_value: 100
+            value: 0
+            arc_width: 6
+            arc_color: 0x000000
+            arc_opa: 50%
+            arc_rounded: true
+            indicator:
+              arc_color: 0xFFB547
+              arc_opa: COVER
+              arc_width: 6
+              arc_rounded: true
+            knob:
+              bg_color: 0xFFFFFF
+              bg_opa: COVER
+              pad_all: 4
+            clickable: false
+        - bar:
+            id: art_bar
+            align: TOP_MID
+            y: 268
+            width: 172
+            height: 4
+            min_value: 0
+            max_value: 172
+            value: 0
+            bg_color: 0x5C5C5C
+            bg_opa: COVER
+            radius: 2
+            hidden: true
+            clickable: false
+            indicator:
+              bg_color: 0xFFFFFF
+              radius: 2
+        # Paused.
+        - obj:
+            id: art_paused
+            align: CENTER
+            width: 88
+            height: 88
+            radius: 44
+            bg_color: 0x000000
+            bg_opa: 60%
+            border_width: 0
+            pad_all: 0
+            hidden: true
+            clickable: false
+            scrollable: false
+            widgets:
+              - label:
+                  id: art_state_icon
+                  align: CENTER
+                  text_color: 0xFFFFFF
+                  text_font: montserrat_48
+                  text: "\uF04C"
+        # In place of the song while the volume changes.
+        - label:
+            id: art_volume
+            align: TOP_MID
+            y: 281
+            text_color: 0xFFB547
+            text_font: inter_26b
+            text: "--"
+            hidden: true
+        - label:
+            id: art_title
+            align: TOP_MID
+            y: 276
+            width: 220
+            long_mode: dot
+            text_align: CENTER
+            text_color: 0xFFFFFF
+            text_font: inter_17b
+            text: ""
+        - label:
+            id: art_artist
+            align: TOP_MID
+            y: 301
+            width: 200
+            long_mode: dot
+            text_align: CENTER
+            text_color: 0xD0D0D0
+            text_font: inter_14
+            text: ""
+
+    # The speaker cards (open_cards): one speaker per click of the dial.
+    # Resting on one, or a tap, chooses it; a hold moves the music to it.
+    - id: cards_page
+      bg_color: 0x000000
+      widgets:
+        # "SPEAKERS", or "SELECTED" on the one the knob controls now.
+        - label:
+            id: card_state
+            align: TOP_MID
+            y: 46
+            styles: eyebrow
+            text: "SPEAKERS"
+        - obj:
+            id: card_box
+            align: TOP_MID
+            y: 68
+            width: 290
+            height: 190
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: CENTER
+              flex_align_cross: CENTER
+              pad_row: 8
+            widgets:
+              # One of these three, by card_icon: a speaker symbol, a ring
+              # like an Echo's light, or the word WiiM.
+              - label:
+                  id: card_symbol
+                  text_font: symbols_56
+                  text_color: 0xFFFFFF
+                  text: "\uE32D"
+              - obj:
+                  id: card_ring
+                  width: 50
+                  height: 50
+                  radius: 25
+                  bg_opa: TRANSP
+                  border_width: 6
+                  border_color: 0x35C5F0
+                  scrollable: false
+                  clickable: false
+                  hidden: true
+              - label:
+                  id: card_wiim
+                  text_font: inter_24b
+                  text_color: 0x8A8A8A
+                  text: "WiiM"
+                  hidden: true
+              - label:
+                  id: card_name
+                  width: 270
+                  long_mode: WRAP
+                  text_align: CENTER
+                  text_color: 0xFFFFFF
+                  text_font: inter_24b
+                  text: ""
+              # What kind of speaker it is, from the blueprint.
+              - label:
+                  id: card_type
+                  width: 250
+                  long_mode: dot
+                  text_align: CENTER
+                  text_color: 0xA3A3A3
+                  text_font: inter_16
+                  text: ""
+        - obj:
+            align: TOP_MID
+            y: 266
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            layout:
+              type: flex
+              pad_column: 6
+              flex_flow: ROW
+            widgets:
+              - obj: {id: cdot_0, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_1, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_2, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_3, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_4, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_5, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_6, styles: dot_style, hidden: true, clickable: false}
+              - obj: {id: cdot_7, styles: dot_style, hidden: true, clickable: false}
+        - label:
+            id: card_hint
+            align: TOP_MID
+            y: 292
+            text_color: 0x8A8A8A
+            text_font: inter_14
+            text: "Hold to move music here"
+
+    # Pick a spot in the song (open_seek).
+    - id: seek_page
+      bg_color: 0x000000
+      widgets:
+        - arc:
+            id: seek_arc
+            align: CENTER
+            width: 346
+            height: 346
+            start_angle: 135
+            end_angle: 45
+            min_value: 0
+            max_value: 1000
+            value: 0
+            arc_width: 6
+            arc_color: 0x1C1C1C
+            arc_rounded: true
+            indicator:
+              arc_color: 0xFFB547
+              arc_width: 6
+              arc_rounded: true
+            knob:
+              bg_color: 0xFFFFFF
+              bg_opa: COVER
+              pad_all: 4
+            clickable: false
+        - label:
+            align: TOP_MID
+            y: 70
+            styles: eyebrow
+            text: "JUMP TO"
+        - label:
+            id: seek_time
+            align: CENTER
+            y: -28
+            text_color: 0xFFFFFF
+            text_font: inter_88l
+            text: "--"
+        - label:
+            id: seek_of
+            align: CENTER
+            y: 34
+            text_color: 0xA3A3A3
+            text_font: inter_18
+            text: ""
+        - label:
+            id: seek_title
+            align: TOP_MID
+            y: 246
+            width: 220
+            long_mode: dot
+            text_align: CENTER
+            text_color: 0xFFFFFF
+            text_font: inter_17b
+            text: ""
+        - label:
+            id: seek_hint
+            align: TOP_MID
+            y: 288
+            width: 200
+            text_align: CENTER
+            text_color: 0x8A8A8A
+            text_font: inter_14
+            text: ""
+
+    # The sleep timer (open_timer).
+    - id: timer_page
+      bg_color: 0x000000
+      widgets:
+        - arc:
+            id: timer_arc
+            align: CENTER
+            width: 346
+            height: 346
+            start_angle: 135
+            end_angle: 45
+            min_value: 0
+            max_value: 1000
+            value: 0
+            arc_width: 6
+            arc_color: 0x1C1C1C
+            arc_rounded: true
+            indicator:
+              arc_color: 0xFFB547
+              arc_width: 6
+              arc_rounded: true
+            knob:
+              bg_color: 0xFFFFFF
+              bg_opa: COVER
+              pad_all: 4
+            clickable: false
+        - label:
+            align: TOP_MID
+            y: 70
+            styles: eyebrow
+            text: "SLEEP TIMER"
+        - label:
+            id: timer_num
+            align: CENTER
+            y: -28
+            text_color: 0xFFFFFF
+            text_font: inter_88l
+            text: "--"
+        - label:
+            id: timer_unit
+            align: CENTER
+            y: 34
+            text_color: 0xA3A3A3
+            text_font: inter_18
+            text: ""
+        - label:
+            id: timer_hint
+            align: TOP_MID
+            y: 288
+            width: 200
+            text_align: CENTER
+            text_color: 0x8A8A8A
+            text_font: inter_14
+            text: ""
 
     - id: list_page
       bg_color: 0x000000
@@ -2077,7 +3520,7 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Display"
+                  text: "Display & power"
               - label:
                   align: RIGHT_MID
                   x: -20
@@ -2096,20 +3539,14 @@ lvgl:
                   align: LEFT_MID
                   x: 18
                   styles: row_label
-                  text: "Power saver"
-              - switch:
-                  id: saver_switch
+                  text: "Sleep timer"
+              - label:
+                  id: timer_val
                   align: RIGHT_MID
-                  x: -16
-                  width: 36
-                  height: 20
-                  clickable: false
-                  bg_color: 0x333333
-                  indicator:
-                    checked:
-                      bg_color: 0xFFB547
-                  knob:
-                    bg_color: 0x000000
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: "Off"
         - obj:
             id: set_row4
             align: TOP_MID
@@ -2165,7 +3602,7 @@ lvgl:
             align: TOP_MID
             y: 36
             styles: eyebrow
-            text: "DISPLAY"
+            text: "DISPLAY & POWER"
         - obj:
             id: disp_row0
             align: TOP_MID
@@ -2232,15 +3669,61 @@ lvgl:
                       bg_color: 0xFFB547
                   knob:
                     bg_color: 0x000000
+        - obj:
+            id: disp_row3
+            align: TOP_MID
+            y: 184
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Knob sleeps"
+              - label:
+                  id: sleep_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
+        - obj:
+            id: disp_row4
+            align: TOP_MID
+            y: 226
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Power saver"
+              - switch:
+                  id: saver_switch
+                  align: RIGHT_MID
+                  x: -16
+                  width: 36
+                  height: 20
+                  clickable: false
+                  bg_color: 0x333333
+                  indicator:
+                    checked:
+                      bg_color: 0xFFB547
+                  knob:
+                    bg_color: 0x000000
         - label:
             align: TOP_MID
-            y: 196
-            width: 220
+            y: 270
+            width: 200
             text_align: CENTER
             long_mode: WRAP
             text_font: inter_14
             text_color: 0x6E6E6E
-            text: "Dim at night lowers the screen after sunset, using Home Assistant's sun."
+            text: "The knob only sleeps on battery"
         - label:
             align: TOP_MID
             y: 300
@@ -2388,9 +3871,30 @@ lvgl:
                       bg_color: 0xFFB547
                   knob:
                     bg_color: 0x000000
+        - obj:
+            id: vib_row5
+            align: TOP_MID
+            y: 268
+            width: 232
+            styles: row_box
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  align: LEFT_MID
+                  x: 18
+                  styles: row_label
+                  text: "Strength"
+              - label:
+                  id: strength_val
+                  align: RIGHT_MID
+                  x: -18
+                  text_color: 0xFFFFFF
+                  text_font: inter_16
+                  text: ""
         - label:
             align: TOP_MID
-            y: 300
+            y: 314
             styles: eyebrow
             text_color: 0x6E6E6E
             text: "SWIPE UP TO GO BACK"

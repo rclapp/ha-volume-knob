@@ -1,8 +1,8 @@
 # Backing up, restoring and recovering the knob
 
-Short version: **back up the factory firmware before you install this
-project.** It takes two minutes and makes going back exact. And don't
-worry about bricking it: the ESP32-S3's bootloader is in read-only
+Short version: **if you might want the factory firmware back, back it up
+before you install this project.** It takes a few minutes, and there's no
+download to fall back on. Don't worry about bricking it: the ESP32-S3's bootloader is in read-only
 memory, so no firmware you install can stop it from accepting a new one.
 
 ## What this project changes

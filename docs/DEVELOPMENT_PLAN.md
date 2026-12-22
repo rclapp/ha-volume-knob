@@ -1,9 +1,11 @@
 # Development plan
 
-Status, 20 December 2026: stages 0 to 3 are done and in daily use
-(firmware 0.9). Reviewed for code and security before sharing; see
-[the review](reviews/2026-12-20-review.md). Stage 4 (battery and power) is
-next.
+Status, 22 December 2026: 1.0 is being prepared. Stages 0 to 5b are done.
+[After 1.0](#stage-5c-right-after-10-owner-decision-2026-12-22): several Spotify
+accounts, and grouping speakers from the knob. This page is the project's
+working record: older stages are kept as they were written, so some of what
+they describe has changed since. For how the knob works today, see
+[How it works](HOW_IT_WORKS.md).
 
 ## Hardware
 
@@ -247,9 +249,17 @@ on the speaker, and Spotify read again right after a tap. Tested on the
 owner's knob: moving Spotify between Echos, groups and Living Room, and
 playing playlists from Favorites.
 
-**Towards 1.0:** a release once everything is stable with testers: Echo
-volume confirmed by feel, Favorites scrolling, battery life measured, and
-no open bugs from testers.
+**Done in 1.0:** speaker cards (tap the name, turn, rest to select), jump to
+a spot in the song, a sleep timer from the clock, full-screen album art while
+music plays, deep sleep on battery with waking on a turn, a touch or USB power,
+a low battery warning and shutdown, softer vibration with three strengths, the
+last six covers kept in memory, touch read in its own task, and a switch to a
+stronger access point when the signal gets weak. The second chip can be put to
+sleep, from the browser too. Blueprint at the same time: a move that Spotify
+refuses is tried again, Spotify is read again when a speaker starts or stops,
+and an Echo's old song no longer shows on the wrong speaker.
+
+**Still open from this stage:** EQ, and brightness that follows the sun.
 
 ### Stage 5: move the music between speakers (owner request)
 
@@ -436,20 +446,9 @@ music plays and whose it is. Not in 1.0, which is nearly done.
 
 ### Stage 7: publish
 
-- Make the repo public, so the import button works.
-- Write the buying and setup guide, with photos, and credit Rotary Remote.
-- Post to the Home Assistant community's Blueprints Exchange.
-
-## Decisions for the owner
-
-1. **Repo visibility.** While private, the blueprint has to be installed by
-   hand; public, the import button works. It can stay private until
-   stage 6.
-2. **Where firmware is built later.** In development sessions, as for the
-   first builds, or with the ESPHome Device Builder app on Home Assistant,
-   which is how most guide readers will do it. The Home Assistant Yellow
-   can build it, slowly.
-3. **The speaker list.** Which speakers and groups, in what order.
+- The repository is public and testers have been on 0.12.
+- 1.0: the release, its notes and a post on the owner's blog.
+- After that: the Home Assistant community's Blueprints Exchange.
 
 ## Learnings from Rotary Remote
 

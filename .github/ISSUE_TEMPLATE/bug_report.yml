@@ -19,7 +19,7 @@ body:
     attributes:
       label: Knob firmware version
       description: On the knob, swipe down for Settings, then open About. Or see the knob's device page in Home Assistant.
-      placeholder: "0.10.0"
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: dropdown

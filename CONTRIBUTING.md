@@ -10,9 +10,8 @@ tried with.
   Yamaha... and report what works.
 - **Battery life:** measurements on the knob with the current firmware.
 - **Other knobs:** the same idea on other round ESP32-S3 displays.
-- **Stage 4 ideas:** screen timeout setting, deep sleep, brightness that
-  follows the sun, a playback visualizer. See the
-  [development plan](docs/DEVELOPMENT_PLAN.md).
+- **What's next:** several Spotify accounts and grouping speakers from the
+  knob. See the [development plan](docs/DEVELOPMENT_PLAN.md).
 - **Translations** of the on-screen text (needs a font with more glyphs).
 
 ## Reporting a bug

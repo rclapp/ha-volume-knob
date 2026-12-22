@@ -118,7 +118,7 @@ Keep `secrets.yaml`: every later build needs the same key.
 
 ### Going back to standard
 
-Click **Install** on the [project site](https://rclapp.github.io/ha-volume-knob/#try-it)
+Click **Install the knob** on the [project site](https://rclapp.github.io/ha-volume-knob/#try-it)
 over USB. In Home Assistant, reconfigure the knob and leave the key empty.
 
 ## Changing Wi-Fi
@@ -142,7 +142,7 @@ the tap, nobody can set the network, even from right outside.
 
 Over USB also works: plug the knob into a computer, open the
 [project site](https://rclapp.github.io/ha-volume-knob/#try-it) in Chrome
-or Edge, click **Install**, and choose **Change Wi-Fi**.
+or Edge, click **Install the knob**, and choose **Change Wi-Fi**.
 
 ## What the knob sends and fetches
 

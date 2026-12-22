@@ -38,7 +38,7 @@ def build_manifest(version: str, factory_name: str, ota_name: str, ota_bytes: by
                     "path": ota_name,
                     "md5": hashlib.md5(ota_bytes).hexdigest(),
                     "summary": f"Volume Knob {version}",
-                    "release_url": "https://github.com/rclapp/ha-volume-knob/commits/main",
+                    "release_url": "https://github.com/rclapp/ha-volume-knob/blob/main/CHANGELOG.md",
                 },
             }
         ],

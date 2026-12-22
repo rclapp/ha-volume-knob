@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        config: [volume-knob, volume-knob-hwcheck]
+        config: [esphome/volume-knob, esphome/volume-knob-hwcheck, second-chip/sleep]
     steps:
       - uses: actions/checkout@v4
 
@@ -43,4 +43,4 @@ jobs:
         run: pip install esphome==2026.12.1
 
       - name: Validate config
-        run: esphome config esphome/${{ matrix.config }}.yaml > /dev/null
+        run: esphome config ${{ matrix.config }}.yaml > /dev/null

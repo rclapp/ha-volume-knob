@@ -39,15 +39,95 @@ static void test_gestures() {
   CHECK_EQ(classify(81, 40), SWIPE_RIGHT);
 }
 
+static void test_cards() {
+  // The name and dots open the cards; the art below still plays or pauses.
+  CHECK_EQ(main_tap_zone(180, 45), ZONE_SPEAKER);
+  CHECK_EQ(main_tap_zone(60, 99), ZONE_SPEAKER);
+  CHECK_EQ(main_tap_zone(180, 100), ZONE_PLAY_PAUSE);
+  CHECK_EQ(card_action(true, false, 999), CARD_WAIT);
+  CHECK_EQ(card_action(true, false, 1000), CARD_CHOOSE);
+  CHECK_EQ(card_action(false, false, 3999), CARD_WAIT);
+  CHECK_EQ(card_action(false, false, 4000), CARD_CLOSE);
+  // Chosen: it stays 3 s more, and turning on goes to the next card.
+  CHECK_EQ(card_action(false, true, 2999), CARD_WAIT);
+  CHECK_EQ(card_action(false, true, 3000), CARD_CLOSE);
+  CHECK_EQ(card_action(true, true, 1000), CARD_CHOOSE);
+  CHECK_EQ(card_icon("WiiM Mini"), ICON_WIIM);
+  CHECK_EQ(card_icon("Alexa · Echo Studio"), ICON_ALEXA);
+  CHECK_EQ(card_icon("Alexa group · 4 speakers"), ICON_GROUP);
+  CHECK_EQ(card_icon("Alexa stereo pair"), ICON_GROUP);
+  CHECK_EQ(card_icon("Sonos · Era 100"), ICON_SPEAKER);
+  CHECK_EQ(card_icon(""), ICON_SPEAKER);
+  // From rest, a second notch 146 ms later is the same turn of the hand.
+  ClickGate g;
+  CHECK_EQ((int) g.pass(1000), 1);
+  CHECK_EQ((int) g.pass(1146), 0);
+  // Only one is dropped: turning on moves a card per click again.
+  CHECK_EQ((int) g.pass(1290), 1);
+  CHECK_EQ((int) g.pass(1400), 1);
+  CHECK_EQ((int) g.pass(1410), 0);  // too soon to be a click
+  // Single clicks at the owner's pace (412-1005 ms) all count.
+  ClickGate h;
+  for (uint32_t at : {5000u, 6005u, 6647u, 7059u}) CHECK_EQ((int) h.pass(at), 1);
+  // As do steady ones slower than the roll.
+  ClickGate k;
+  for (uint32_t at : {5000u, 5260u, 5520u}) CHECK_EQ((int) k.pass(at), 1);
+  // The song's bar and title, right under the album art.
+  CHECK_EQ(main_tap_zone(180, 243), ZONE_PLAY_PAUSE);
+  CHECK_EQ(main_tap_zone(180, 251), ZONE_SONG);
+  CHECK_EQ(main_tap_zone(100, 295), ZONE_SONG);
+  CHECK_EQ(main_tap_zone(180, 320), ZONE_PLAY_PAUSE);
+  CHECK_EQ(song_position(60, 180, true, 9999), 69);
+  CHECK_EQ(song_position(60, 180, false, 9999), 60);
+  CHECK_EQ(song_position(175, 180, true, 60000), 180);
+  CHECK_EQ((int) (clock_text(65) == "1:05"), 1);
+  CHECK_EQ((int) (clock_text(4530) == "75:30"), 1);
+  CHECK_EQ(seek_move(83, 180, 1), 85);
+  CHECK_EQ(seek_move(83, 180, -1), 80);
+  CHECK_EQ(seek_move(85, 180, 1), 90);
+  CHECK_EQ(seek_move(85, 180, -1), 80);
+  CHECK_EQ(seek_move(83, 180, 4), 100);
+  CHECK_EQ(seek_move(3, 180, -4), 0);
+  CHECK_EQ(seek_move(170, 180, 9), 177);
+  CHECK_EQ(seek_move(177, 180, -1), 175);
+  CHECK_EQ(seek_move(0, 2, 1), 0);
+  CHECK_EQ(seek_step(3600), 30);
+  CHECK_EQ(timer_move(0, 1), 5);
+  CHECK_EQ(timer_move(0, -1), 0);
+  CHECK_EQ(timer_move(30, 1), 45);
+  CHECK_EQ(timer_move(27, 1), 30);
+  CHECK_EQ(timer_move(27, -1), 20);
+  CHECK_EQ(timer_move(30, -1), 20);
+  CHECK_EQ(timer_move(3, -1), 0);
+  CHECK_EQ(timer_move(120, 3), 120);
+  CHECK_EQ(timer_left(30 * 60000), 30);
+  CHECK_EQ(timer_left(1), 1);
+  CHECK_EQ(timer_left(-5), 0);
+  // A fast turn moves several cards, round the end either way.
+  CHECK_EQ(swipe_target(4, 6, 3), 1);
+  CHECK_EQ(swipe_target(1, 6, -9), 4);
+}
+
+static void test_top_swipes() {
+  CHECK_EQ(main_gesture(40, 0, 0), TAP);
+  CHECK_EQ(main_gesture(40, 17, -17), TAP);
+  CHECK_EQ(main_gesture(40, -25, 10), SWIPE_LEFT);  // short, along the curve
+  CHECK_EQ(main_gesture(40, 60, 50), SWIPE_RIGHT);
+  CHECK_EQ(main_gesture(20, 10, 60), SWIPE_DOWN);   // Settings still opens
+  CHECK_EQ(main_gesture(60, 5, -40), SWIPE_UP);
+  CHECK_EQ(main_gesture(100, -25, 10), TAP);        // lower down, as before
+  CHECK_EQ(main_gesture(180, 80, 80), OTHER);
+}
+
 static void test_tap_zones() {
   CHECK_EQ(main_tap_zone(40, 180), ZONE_PREVIOUS);
   CHECK_EQ(main_tap_zone(320, 180), ZONE_NEXT);
   CHECK_EQ(main_tap_zone(180, 180), ZONE_PLAY_PAUSE);
   // Above and below the art band, the edges play or pause too.
-  CHECK_EQ(main_tap_zone(40, 60), ZONE_PLAY_PAUSE);
+  CHECK_EQ(main_tap_zone(180, 105), ZONE_PLAY_PAUSE);
   CHECK_EQ(main_tap_zone(320, 300), ZONE_PLAY_PAUSE);
-  CHECK_EQ(main_tap_zone(89, 91), ZONE_PREVIOUS);
-  CHECK_EQ(main_tap_zone(90, 91), ZONE_PLAY_PAUSE);
+  CHECK_EQ(main_tap_zone(89, 101), ZONE_PREVIOUS);
+  CHECK_EQ(main_tap_zone(90, 101), ZONE_PLAY_PAUSE);
 }
 
 static void test_settings_rows() {
@@ -95,8 +175,10 @@ static void test_battery() {
   CHECK_EQ(usb_state(1, std::numeric_limits<float>::quiet_NaN()), 1);
   CHECK_EQ(battery_percent(4.30f), 100);
   CHECK_EQ(battery_percent(4.20f), 100);
-  CHECK_EQ(battery_percent(3.85f), 60);
-  CHECK_EQ(battery_percent(3.80f), 47);   // halfway from 35 to 60
+  CHECK_EQ(battery_percent(4.02f), 100);  // full, with the knob running
+  CHECK_EQ(battery_percent(3.85f), 61);
+  CHECK_EQ(battery_percent(3.80f), 50);
+  CHECK_EQ(battery_percent(3.40f), 0);    // where the knob switches itself off
   CHECK_EQ(battery_percent(3.30f), 0);
   CHECK_EQ(battery_percent(3.00f), 0);
   // Never goes down as the voltage goes up.
@@ -263,13 +345,251 @@ static void test_turn_volume() {
   CHECK_EQ(knob::learn_step(50, 52, 0, 3), 3);
 }
 
+static void test_favorites() {
+  CHECK_STR(favorite_name("a|b c|d", 0).c_str(), "a");
+  CHECK_STR(favorite_name("a|b c|d", 1).c_str(), "b c");
+  CHECK_STR(favorite_name("a|b c|d", 2).c_str(), "d");
+  CHECK_STR(favorite_name("a|b c|d", 3).c_str(), "");
+  CHECK_STR(favorite_name("a||d", 1).c_str(), "");
+  CHECK_STR(favorite_name("a||d", 2).c_str(), "d");
+  CHECK_STR(favorite_name("a", -1).c_str(), "");
+  // On or near the highlighted row: that row. Further off: the row tapped.
+  CHECK_EQ(favorite_row(176, 3, 3), 3);
+  CHECK_EQ(favorite_row(206, 3, 4), 3);
+  CHECK_EQ(favorite_row(146, 3, 2), 3);
+  CHECK_EQ(favorite_row(222, 3, 4), 4);
+  CHECK_EQ(favorite_row(130, 3, 2), 2);
+}
+
+static void test_battery_meter() {
+  BatteryMeter m;
+  CHECK_EQ(m.percent(), -1);  // no reading yet
+  m.add(4.66f, 1);
+  CHECK_EQ(m.percent(), 101);  // USB shows at once
+  for (int i = 0; i < 10; i++) m.add(4.66f, 1);
+  // Unplugged: unknown until 4 readings agree, with no charger readings in it.
+  float v = m.add(4.20f, 0);
+  CHECK_EQ(v < 4.21f, true);
+  CHECK_EQ(m.percent(), -1);
+  m.add(4.18f, 0);
+  m.add(4.19f, 0);
+  CHECK_EQ(m.percent(), -1);
+  m.add(4.20f, 0);
+  CHECK_EQ(m.settled, true);
+  CHECK_EQ(m.percent() >= 98, true);
+  // Climbing readings never show as a percentage on the way.
+  BatteryMeter c;
+  for (float x : {3.30f, 3.45f, 3.60f, 3.75f, 3.90f, 4.05f}) {
+    c.add(x, 0);
+    CHECK_EQ(c.percent(), -1);
+  }
+  for (int i = 0; i < 3; i++) c.add(4.10f, 0);
+  CHECK_EQ(c.settled, true);
+  // Readings that never agree settle after a minute; NaN is skipped.
+  BatteryMeter j;
+  for (int i = 0; i < 11; i++) j.add(i % 2 ? 3.6f : 3.9f, 0);
+  j.add(NAN, 0);
+  CHECK_EQ(j.settled, false);
+  j.add(3.6f, 0);
+  CHECK_EQ(j.settled, true);
+  // Stays right over a long run.
+  for (int i = 0; i < 20000; i++) j.add(3.85f, 0);
+  CHECK_EQ(j.settled, true);
+  CHECK_EQ(j.percent() >= 61 && j.percent() <= 62, true);
+}
+
+static void test_sleep_and_low_battery() {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  // Sleep after choices.
+  CHECK_EQ(sleep_after_seconds(SLEEP_DEFAULT), 900);
+  CHECK_EQ(sleep_after_seconds(4), 0);
+  CHECK_EQ(sleep_after_seconds(-1), 900);
+  CHECK_EQ(sleep_after_seconds(9), 900);
+  CHECK_STR(sleep_after_label(3), "1 hour");
+  CHECK_STR(sleep_after_label(4), "Never");
+  CHECK_EQ(sleep_after_next(4, 1), 0);
+  CHECK_EQ(sleep_after_next(0, -1), 4);
+  // should_sleep: battery only, after the idle time, not in the first minute.
+  CHECK_EQ(should_sleep(900000, 1000000, 1, 0), true);
+  CHECK_EQ(should_sleep(899999, 1000000, 1, 0), false);
+  CHECK_EQ(should_sleep(900000, 1000000, 1, 1), false);   // on USB
+  CHECK_EQ(should_sleep(900000, 1000000, 1, -1), false);  // not known yet
+  CHECK_EQ(should_sleep(9000000, 9000000, 4, 0), false);  // Never
+  CHECK_EQ(should_sleep(300000, 59000, 0, 0), false);     // just started
+  CHECK_EQ(should_sleep(300000, 60000, 0, 0), true);
+  // battery_check.
+  int low = 0;
+  bool warned = false;
+  CHECK_EQ(battery_check(3.80f, 0, low, warned), (int) BATT_OK);
+  CHECK_EQ(battery_check(3.59f, 0, low, warned), (int) BATT_WARN);
+  CHECK_EQ(battery_check(3.55f, 0, low, warned), (int) BATT_OK);  // warns once
+  CHECK_EQ(battery_check(3.39f, 0, low, warned), (int) BATT_OK);  // one low reading
+  CHECK_EQ(battery_check(3.41f, 0, low, warned), (int) BATT_OK);  // back over: count resets
+  CHECK_EQ(low, 0);
+  for (int i = 1; i < EMPTY_READINGS; i++)
+    CHECK_EQ(battery_check(3.39f, 0, low, warned), (int) BATT_OK);
+  CHECK_EQ(battery_check(3.35f, 0, low, warned), (int) BATT_EMPTY);
+  CHECK_EQ(battery_check(3.20f, 1, low, warned), (int) BATT_OK);  // USB: never empty
+  CHECK_EQ(low, 0);
+  CHECK_EQ(warned, false);  // plugged in: warn again next time
+  CHECK_EQ(battery_check(3.20f, -1, low, warned), (int) BATT_OK);  // USB unknown
+  CHECK_EQ(battery_check(nan, 0, low, warned), (int) BATT_OK);
+  CHECK_EQ(battery_check(3.58f, 0, low, warned), (int) BATT_WARN);
+  // empty_wake_action.
+  CHECK_EQ(empty_wake_action(-1, 3.5f), -1);
+  CHECK_EQ(empty_wake_action(0, nan), -1);
+  CHECK_EQ(empty_wake_action(1, 3.2f), 0);
+  CHECK_EQ(empty_wake_action(0, 3.70f), 0);
+  CHECK_EQ(empty_wake_action(0, 3.69f), 1);
+}
+
+static void test_idle_and_swipes() {
+  // Main screen: big art after 15 s only with music and a picture, the
+  // clock after 45 s either way.
+  CHECK_EQ(idle_view(0, 14000, true, 15000, 45000), 0);
+  CHECK_EQ(idle_view(0, 15001, true, 15000, 45000), 8);
+  CHECK_EQ(idle_view(0, 44000, false, 15000, 45000), 0);
+  CHECK_EQ(idle_view(0, 45001, false, 15000, 45000), 3);
+  CHECK_EQ(idle_view(0, 45001, true, 15000, 45000), 3);
+  CHECK_EQ(idle_view(8, 30000, true, 15000, 45000), 8);
+  CHECK_EQ(idle_view(8, 30000, false, 15000, 45000), 8);  // paused: stays
+  CHECK_EQ(idle_view(8, 45001, true, 15000, 45000), 3);
+  for (int m : {1, 2, 3, 4, 5, 6, 7}) CHECK_EQ(idle_view(m, 99999, true, 15000, 45000), m);
+  CHECK_EQ(swipe_target(0, 6, 1), 1);
+  CHECK_EQ(swipe_target(5, 6, 1), 0);
+  CHECK_EQ(swipe_target(0, 6, -1), 5);
+  CHECK_EQ(swipe_target(0, 0, 1), 0);
+  CHECK_EQ(queue_swipe(1, 1), 2);
+  CHECK_EQ(queue_swipe(1, -1), 0);
+  CHECK_EQ(queue_swipe(4, 1), 4);
+  CHECK_EQ(queue_swipe(-4, -1), -4);
+}
+
+static void test_taps() {
+  // A second tap while a slow speaker starts asks for play again, not pause.
+  CHECK_EQ((int) tap_wants_play(false, false), 1);
+  CHECK_EQ((int) tap_wants_play(true, false), 0);
+  CHECK_EQ((int) tap_wants_play(false, true), 1);
+  CHECK_EQ((int) tap_wants_play(true, true), 1);  // paused a moment ago: play again
+  CHECK_EQ((int) overlay_shown(true, true, false), 0);
+  CHECK_EQ((int) overlay_shown(false, true, false), 1);
+  CHECK_EQ((int) overlay_shown(false, false, false), 0);
+  CHECK_EQ((int) overlay_shown(true, true, true), 1);
+  CHECK_EQ(favorite_index("a|bb|c", "a"), 0);
+  CHECK_EQ(favorite_index("a|bb|c", "bb"), 1);
+  CHECK_EQ(favorite_index("a|bb|c", "c"), 2);
+  CHECK_EQ(favorite_index("a|bb|c", "b"), -1);
+  CHECK_EQ(favorite_index("", "a"), -1);
+  CHECK_EQ(favorite_index("a|b", ""), -1);
+}
+
+static void test_shrink() {
+  static uint16_t big[360 * 360], small[172 * 172 + 1];
+  // One colour stays that colour, and nothing is written past the end.
+  for (uint16_t c : {0x0000, 0xFFFF, 0xF800, 0x07E0, 0x001F, 0x8410}) {
+    for (auto &p : big) p = c;
+    small[172 * 172] = 0x1234;
+    shrink_rgb565(big, 360, 360, 360, small, 172);
+    bool same = true;
+    for (int i = 0; i < 172 * 172; i++) same = same && small[i] == c;
+    CHECK_EQ((int) same, 1);
+    CHECK_EQ((int) small[172 * 172], 0x1234);
+  }
+  // Left half black, right half white: still so.
+  for (int i = 0; i < 360 * 360; i++) big[i] = i % 360 < 180 ? 0 : 0xFFFF;
+  shrink_rgb565(big, 360, 360, 360, small, 172);
+  CHECK_EQ((int) small[85], 0);
+  CHECK_EQ((int) small[86], 0xFFFF);
+  CHECK_EQ((int) small[171 * 172 + 171], 0xFFFF);
+  // Averages, with a padded row (stride 3).
+  uint16_t in[] = {0x0000, 0xF800, 0x07E0, 0x0000, 0xF800, 0x07E0}, out[1];
+  shrink_rgb565(in, 2, 2, 3, out, 1);
+  CHECK_EQ((int) out[0], 16 << 11);
+}
+
+static void test_vibration_strength() {
+  // Light is what 0.11 and 0.12 had.
+  CHECK_EQ(vibe_code(VIBE_DIAL, 0), buzz_code(false, 1, false));
+  CHECK_EQ(vibe_code(VIBE_PLAY, 0), buzz_code(false, 1, false));
+  CHECK_EQ(vibe_code(VIBE_SKIP, 0), buzz_code(false, 1, true));
+  CHECK_EQ(vibe_code(VIBE_HOLD, 0), buzz_code(true, 6, false));
+  // Medium: the dial stays light, taps are a thump. Strong: a full one.
+  CHECK_EQ(vibe_code(VIBE_DIAL, 1), vibe_code(VIBE_DIAL, 0));
+  CHECK_EQ(vibe_code(VIBE_PLAY, 1), buzz_code(true, 8, false));
+  CHECK_EQ(vibe_code(VIBE_PLAY, 2), buzz_code(true, 7, false));
+  CHECK_EQ(vibe_code(VIBE_HOLD, 2), buzz_code(true, 14, false));
+  for (int s = 0; s < STRENGTHS; s++) {
+    for (int a : {VIBE_DIAL, VIBE_PLAY, VIBE_SKIP, VIBE_SWIPE, VIBE_HOLD}) {
+      uint32_t c = vibe_code(a, s);
+      CHECK_EQ((int) (c != 0 && c != BUZZ_STANDBY), 1);
+      CHECK_EQ((int) ((c & BUZZ_TWICE) != 0), (int) (a == VIBE_SKIP));
+      CHECK_EQ((int) (((c >> 16) & 0xFF) <= 0x89), 1);  // never over 2.9 V
+    }
+  }
+}
+
+static void test_covers() {
+  CHECK_EQ(art_key("/api/media_player_proxy/media_player.a?token=x&cache=1a2b"), std::string("1a2b"));
+  CHECK_EQ(art_key("/api/media_player_proxy/media_player.b?token=y&cache=1a2b&z=1"), std::string("1a2b"));
+  CHECK_EQ(art_key("/local/a.jpg"), std::string("/local/a.jpg"));
+  CHECK_EQ(art_key("/p?cache="), std::string("/p?cache="));
+  CHECK_EQ(art_key(""), std::string(""));
+  static uint16_t px[172 * 172];
+  for (auto &p : px) p = 0xFFFF;
+  round_corners(px, 172, 14);
+  for (int i : {0, 171, 171 * 172, 171 * 172 + 171}) CHECK_EQ((int) px[i], 0);
+  CHECK_EQ((int) px[86], 0xFFFF);             // middle of the top edge
+  CHECK_EQ((int) px[14 * 172 + 14], 0xFFFF);  // inside the curve
+  CHECK_EQ((int) px[86 * 172], 0xFFFF);
+  bool even = true;
+  for (int y = 0; y < 172; y++)
+    for (int x = 0; x < 172; x++)
+      even = even && px[y * 172 + x] == px[y * 172 + 171 - x] && px[y * 172 + x] == px[(171 - y) * 172 + x];
+  CHECK_EQ((int) even, 1);
+}
+
+static void test_roam_watch() {
+  RoamWatch r;
+  uint32_t ms = 0;
+  auto run = [&](float rssi, int n, bool busy = false) {
+    int looks = 0;
+    for (int i = 0; i < n; i++) looks += r.update(rssi, busy, ms += 5000);
+    return looks;
+  };
+  CHECK_EQ(run(-60, 20), 0);
+  CHECK_EQ(run(-70, 20), 0);         // weaker, but good enough
+  CHECK_EQ(run(-84, 200), 2);        // carried away: on the way, and there
+  CHECK_EQ(run(-84, 1), 0);
+  r.reset();
+  CHECK_EQ(run(-82, 500), 0);        // always weak here: never
+  CHECK_EQ(run(-95, 1), 0);          // one bad reading is not a move
+  CHECK_EQ(run(-82, 20), 0);
+  r.reset();
+  run(-65, 10);
+  CHECK_EQ(run(-85, 20, true), 0);   // not while it is being used
+  CHECK_EQ(run(-85, 1), 1);          // but right after
+  CHECK_EQ((int) r.update(NAN, false, ms), 0);
+  CHECK_EQ((int) r.update(-127, false, ms), 0);
+}
+
 int main() {
+  test_roam_watch();
+  test_vibration_strength();
+  test_covers();
+  test_idle_and_swipes();
+  test_shrink();
+  test_taps();
+  test_favorites();
+  test_battery_meter();
+  test_sleep_and_low_battery();
   test_turn_volume();
   test_wave();
   test_display_settings();
   test_battery_icon();
   test_gestures();
   test_tap_zones();
+  test_top_swipes();
+  test_cards();
   test_settings_rows();
   test_battery();
   test_wifi_quality();

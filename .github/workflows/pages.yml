@@ -1,6 +1,6 @@
 name: Site and firmware (GitHub Pages)
 
-# Publishes the blog and the knob's firmware together. Knobs check
+# Publishes the project site and the knob's firmware together. Knobs check
 # firmware/volume-knob.manifest.json every 6 hours and Home Assistant
 # offers the update when its version is newer; the site's Install button
 # flashes new knobs from the same files.
@@ -11,6 +11,7 @@ on:
     paths:
       - "site/**"
       - "esphome/**"
+      - "second-chip/**"
       - "scripts/make_manifest.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -47,7 +48,9 @@ jobs:
         run: pip install esphome==2026.12.1
 
       - name: Build firmware
-        run: esphome compile esphome/volume-knob.yaml
+        run: |
+          esphome compile esphome/volume-knob.yaml
+          esphome compile second-chip/sleep.yaml
 
       - name: Add firmware and manifest to the site
         run: |
@@ -57,6 +60,9 @@ jobs:
           python scripts/make_manifest.py esphome/volume-knob.yaml \
             site/firmware/volume-knob.factory.bin site/firmware/volume-knob.ota.bin \
             site/firmware/volume-knob.manifest.json
+          # The second chip's sleep program, for step 2 on the site.
+          cp "$(find second-chip/.esphome/build -name firmware.factory.bin | head -n 1)" site/firmware/second-chip.bin
+          cp second-chip/second-chip.manifest.json site/firmware/
           ls -l site/firmware
 
       - uses: actions/configure-pages@v5

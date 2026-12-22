@@ -2,6 +2,7 @@
 // Pure logic for the knob firmware: no ESPHome or LVGL calls, so it can be
 // unit-tested on a computer (tests/native/test_knob_logic.cpp).
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <string>
@@ -27,14 +28,34 @@ inline Gesture classify(int dx, int dy) {
   return OTHER;
 }
 
-enum TapZone { ZONE_PREVIOUS, ZONE_NEXT, ZONE_PLAY_PAUSE };
+// The same on the main screen, where the speaker's name at the top invites a
+// swipe but the round glass is narrow and a finger follows its curve. A touch
+// that starts up there counts as a swipe after 18 px, in whichever direction
+// it mostly went, instead of as a tap (which would play or pause).
+constexpr int TOP_BAND = 100, TOP_SWIPE = 18;
+inline Gesture main_gesture(int y0, int dx, int dy) {
+  if (y0 >= TOP_BAND) return classify(dx, dy);
+  int ax = std::abs(dx), ay = std::abs(dy);
+  if (ax < TOP_SWIPE && ay < TOP_SWIPE) return TAP;
+  if (ax >= ay) return dx < 0 ? SWIPE_LEFT : SWIPE_RIGHT;
+  return dy < 0 ? SWIPE_UP : SWIPE_DOWN;
+}
+
+enum TapZone { ZONE_PREVIOUS, ZONE_NEXT, ZONE_PLAY_PAUSE, ZONE_SPEAKER, ZONE_SONG };
+// The speaker's name and dots. It reaches a little into the album art (from
+// y 74): fingers land low, and a miss there would pause the music.
+constexpr int SPEAKER_BAND = 100;
 
 // On the main screen, taps at the left and right edges (in the band beside
-// the album art) skip tracks; anywhere else plays or pauses.
+// the album art) skip tracks, a tap on the speaker's name opens the speaker
+// cards, and anywhere else plays or pauses.
 inline TapZone main_tap_zone(int x, int y) {
+  if (y < SPEAKER_BAND) return ZONE_SPEAKER;
   bool middle_band = y > 90 && y < 240;
   if (middle_band && x < 90) return ZONE_PREVIOUS;
   if (middle_band && x > 270) return ZONE_NEXT;
+  // The progress bar under the album art, and the song below it.
+  if (y >= 244 && y < 304 && x > 60 && x < 300) return ZONE_SONG;
   return ZONE_PLAY_PAUSE;
 }
 
@@ -55,6 +76,32 @@ constexpr int VIBE_DEFAULT = VIBE_DIAL | VIBE_PLAY | VIBE_SKIP | VIBE_HOLD;
 inline bool vibe_on(int mask, int action) { return (mask & action) != 0; }
 inline int vibe_toggle(int mask, int row) {
   return row >= 0 && row < VIBE_ROWS ? mask ^ (1 << row) : mask;
+}
+
+// How strong the vibrations are: Settings → Vibration → Strength.
+constexpr int STRENGTHS = 3, STRENGTH_DEFAULT = 2;
+inline const char *strength_label(int s) {
+  return s == 0 ? "Light" : s == 2 ? "Strong" : "Medium";
+}
+// One vibration as a number: the DRV2605 effect, the motor mode, played
+// twice, and the drive voltage (LRA only). 0 is none.
+constexpr uint32_t BUZZ_LRA = 1u << 8, BUZZ_TWICE = 1u << 9, BUZZ_STANDBY = 1u << 31;
+constexpr uint32_t buzz_code(bool lra, int effect, bool twice, int clamp = 0x89) {
+  return (uint32_t) (effect & 0xFF) | (lra ? BUZZ_LRA : 0) | (twice ? BUZZ_TWICE : 0) |
+         (uint32_t) (clamp & 0xFF) << 16;
+}
+// The vibration for an action (VIBE_*), at up to 0x89 (2.9 V). ERM effect 1
+// is a light tick. LRA effects 7, 8 and 9 are a soft bump, a rounded thump
+// rather than a click, at 100, 60 and 30%; 14 is a full-strength buzz. Strong
+// is for a knob on a table, felt through the glass by one fingertip.
+inline uint32_t vibe_code(int action, int strength) {
+  const uint32_t tick = buzz_code(false, 1, false);
+  const uint32_t thump = buzz_code(true, strength == 2 ? 7 : 8, false);
+  if (action == VIBE_DIAL) return strength == 2 ? buzz_code(true, 9, false) : tick;
+  if (action == VIBE_HOLD)
+    return strength == 0 ? buzz_code(true, 6, false) : buzz_code(true, strength == 1 ? 7 : 14, false);
+  uint32_t tap = strength == 0 ? tick : thump;
+  return action == VIBE_SKIP ? tap | BUZZ_TWICE : tap;
 }
 
 // ---- Playing animation ---------------------------------------------------
@@ -79,7 +126,7 @@ inline int wave_height(int bar, uint32_t t_ms) {
 
 // ---- Display settings ------------------------------------------------------
 
-constexpr int DISPLAY_ROWS = 3;  // Clock face, Screen off, Dim at night
+constexpr int DISPLAY_ROWS = 5;  // Clock face, Screen off, Dim at night, Knob sleeps, Power saver
 
 // Screen off after: the choices the Display page cycles through.
 constexpr int SCREEN_OFF_CHOICES = 6;
@@ -108,15 +155,17 @@ inline float backlight_ceiling(bool dim_at_night, float sun_elevation) {
 
 // ---- Battery ---------------------------------------------------------------
 
-// Percent from the system-rail voltage, by a single-cell LiPo discharge
+// Percent from the system-rail voltage, by this battery's discharge
 // curve. Returns -1 for no reading and 101 when USB power is connected
 // (the rail reads over about 4.35 V then).
 inline int battery_percent(float v) {
   if (std::isnan(v)) return -1;
   if (v > 4.35f) return 101;
-  static const float pts[][2] = {{3.30f, 0},   {3.50f, 5},   {3.65f, 15},
-                                 {3.75f, 35},  {3.85f, 60},  {4.00f, 85},
-                                 {4.20f, 100}};
+  // Measured on a knob in use, from a full charge to the empty cutoff in
+  // equal steps of time. Under load a full battery reads about 4.0 V.
+  static const float pts[][2] = {{3.40f, 0},   {3.61f, 16},  {3.725f, 32},
+                                 {3.785f, 47}, {3.855f, 63}, {3.93f, 79},
+                                 {4.00f, 100}};
   if (v <= pts[0][0]) return 0;
   for (int i = 1; i < 7; i++) {
     if (v < pts[i][0]) {
@@ -137,6 +186,52 @@ inline int usb_state(int prev, float v) {
   return prev < 0 ? 0 : prev;
 }
 
+// The battery meter: averages the last 6 readings (30 s), and starts over
+// when USB power comes or goes, so charger and battery readings never mix.
+// Settled once 4 readings in a row agree to 0.08 V, or after 12 readings
+// (a minute) whatever they are; until then the percentage is unknown.
+struct BatteryMeter {
+  float buf[6] = {};
+  int count = 0, usb = -1;
+  bool settled = false;
+  float add(float v, int usb_now) {
+    if (std::isnan(v)) return average();
+    if (usb_now != usb) {
+      usb = usb_now;
+      count = 0;
+      settled = false;
+    }
+    buf[count % 6] = v;
+    count++;
+    if (!settled && count >= 4) {
+      float lo = v, hi = v;
+      for (int k = 1; k <= 4; k++) {
+        float r = buf[(count - k) % 6];
+        if (r < lo) lo = r;
+        if (r > hi) hi = r;
+      }
+      if (hi - lo <= 0.08f || count >= 12) settled = true;
+    }
+    if (count > 6000) count -= 5988;  // stays a multiple of 6 apart
+    return average();
+  }
+  float average() const {
+    if (count == 0) return NAN;
+    int n = count < 6 ? count : 6;
+    float sum = 0;
+    for (int k = 0; k < n; k++) sum += buf[k];
+    return sum / n;
+  }
+  // As battery_percent(): 101 on USB power, -1 unknown.
+  int percent() const {
+    if (usb == 1) return 101;
+    if (usb < 0 || !settled) return -1;
+    int p = battery_percent(average());
+    return p > 100 ? 100 : p;
+  }
+};
+inline BatteryMeter battery_meter;
+
 // The battery icon (Font Awesome glyphs in LVGL's built-in fonts) for a
 // battery_percent() result: a bolt on USB power, empty when unknown.
 inline const char *battery_icon(int pct) {
@@ -151,6 +246,302 @@ inline const char *battery_icon(int pct) {
 
 // Under this the main screen's battery meter turns red.
 constexpr int BATTERY_LOW = 15;
+
+// Favorites: the highlighted row is centred at y 176 and rows are about
+// 46 px apart. A tap within 34 px of the centre means the highlighted row.
+constexpr int FAV_CENTER_Y = 176, FAV_TAP_SLOP = 34;
+inline int favorite_row(int touch_y, int highlighted, int tapped) {
+  int d = touch_y - FAV_CENTER_Y;
+  return d >= -FAV_TAP_SLOP && d <= FAV_TAP_SLOP ? highlighted : tapped;
+}
+// Row i of the names as Home Assistant sent them, "a|b|c".
+inline std::string favorite_name(const std::string &names, int i) {
+  if (i < 0) return "";
+  size_t start = 0;
+  while (i-- > 0) {
+    start = names.find('|', start);
+    if (start == std::string::npos) return "";
+    start++;
+  }
+  size_t end = names.find('|', start);
+  return names.substr(start, end == std::string::npos ? end : end - start);
+}
+
+// The row of a name in "a|b|c", or -1.
+inline int favorite_index(const std::string &names, const std::string &name) {
+  if (name.empty()) return -1;
+  size_t start = 0;
+  for (int i = 0;; i++) {
+    size_t end = names.find('|', start);
+    if (names.compare(start, (end == std::string::npos ? names.size() : end) - start, name) == 0) return i;
+    if (end == std::string::npos) return -1;
+    start = end + 1;
+  }
+}
+
+// Low battery, from the averaged rail voltage on battery power: warn once
+// under 3.6 V; under 3.4 V for 2 minutes the knob goes to deep
+// sleep and stays there until USB power or the battery recovers to 3.7 V
+// (a LiPo rests back up a little once the load is gone).
+constexpr float BATTERY_WARN_V = 3.60f, BATTERY_EMPTY_V = 3.40f, BATTERY_RECOVER_V = 3.70f;
+// Readings under empty in a row (every 5 s, so 2 minutes): the rail can
+// read low for a while after USB power goes.
+constexpr int EMPTY_READINGS = 24;
+enum BatteryAction { BATT_OK = 0, BATT_WARN = 1, BATT_EMPTY = 2 };
+// usb: usb_state(). low_count and warned are kept between readings.
+inline int battery_check(float v, int usb, int &low_count, bool &warned) {
+  if (usb == 1) warned = false;
+  if (std::isnan(v) || usb != 0) {
+    low_count = 0;
+    return BATT_OK;
+  }
+  if (v < BATTERY_EMPTY_V) {
+    if (++low_count >= EMPTY_READINGS) return BATT_EMPTY;
+  } else {
+    low_count = 0;
+  }
+  if (v < BATTERY_WARN_V && !warned) {
+    warned = true;
+    return BATT_WARN;
+  }
+  return BATT_OK;
+}
+
+// After waking from an empty-battery sleep: -1 not known yet (no reading),
+// 0 stay awake (USB power, or the battery recovered), 1 sleep again.
+inline int empty_wake_action(int usb, float v) {
+  if (usb < 0 || std::isnan(v)) return -1;
+  if (usb == 1 || v >= BATTERY_RECOVER_V) return 0;
+  return 1;
+}
+
+// ---- Wi-Fi in another room --------------------------------------------------
+
+// Carried to another room, the knob keeps to the access point it had until
+// that is lost (ESPHome looks for a closer one only three times, 5 minutes
+// apart). This says when to look: the signal is weak, and clearly weaker than
+// where it last settled. A knob that stays in a weak spot looks only once.
+struct RoamWatch {
+  static constexpr float WEAK = -72, DROP = 8;       // dBm, dB
+  static constexpr uint32_t REST_MS = 30000;         // between two looks
+  float now = NAN, best = NAN;
+  uint32_t looked = 0;
+  bool did = false;
+  void reset() { now = best = NAN; }
+  // Every 5 s while connected. True: look for a closer access point.
+  bool update(float rssi, bool busy, uint32_t ms) {
+    if (std::isnan(rssi) || rssi >= 0 || rssi < -120) return false;
+    now = std::isnan(now) ? rssi : now + (rssi - now) * 0.4f;
+    if (std::isnan(best) || now > best) best = now;
+    if (busy || now > WEAK || best - now < DROP) return false;
+    if (did && ms - looked < REST_MS) return false;
+    did = true;
+    looked = ms;
+    best = now;  // settled here, unless it moves on
+    return true;
+  }
+};
+
+// ---- Idle screens and swipes ------------------------------------------------
+
+// What the main screen (0) or the big album art (8) should become after
+// idle ms: 8 the big art (only with music playing and a picture), 3 the
+// clock, or the same mode. Other modes are left alone.
+inline int idle_view(int mode, uint32_t idle, bool art, uint32_t art_ms, uint32_t clock_ms) {
+  if (mode != 0 && mode != 8) return mode;
+  if (idle > clock_ms) return 3;
+  if (mode == 0 && art && idle > art_ms) return 8;
+  return mode;
+}
+// The speaker a swipe goes to: dir 1 next, -1 previous, wrapping around.
+inline int swipe_target(int index, int count, int dir) {
+  if (count <= 0) return 0;
+  return ((index + dir) % count + count) % count;
+}
+// The speaker cards: the dial moves through them, and resting on one chooses
+// it. The chosen card stays up a while, so a hand coming from the dial has
+// time to hold it and move the music. Left alone without a turn they close.
+// ms is the time since the last turn or touch, or since the card was chosen.
+constexpr uint32_t CARD_SETTLE_MS = 1000, CARD_CLOSE_MS = 4000, CARD_LINGER_MS = 3000;
+// A click just after a card was chosen was meant for the cards, not for the
+// new speaker's volume.
+constexpr uint32_t CARD_GUARD_MS = 600;
+// Started from rest, the dial can roll through a second notch before the hand
+// feels the first (measured: 146 ms later). For the volume an extra step
+// hardly shows, and a fast turn needs every pulse, but on the cards it skips
+// a speaker. There, one extra click soon after a first one is dropped, and so
+// are clicks closer together than a hand makes on purpose.
+constexpr uint32_t CARD_CLICK_GAP_MS = 50, CARD_REST_MS = 350, CARD_ROLL_MS = 250;
+struct ClickGate {
+  uint32_t last = 0;
+  bool any = false, first = false;
+  bool pass(uint32_t now) {
+    uint32_t gap = now - last;
+    bool rest = !any || gap >= CARD_REST_MS;
+    if (!rest && gap < CARD_CLICK_GAP_MS) return false;
+    bool roll = first && !rest && gap < CARD_ROLL_MS;
+    any = true;
+    last = now;
+    first = rest;
+    return !roll;
+  }
+};
+// Which picture a card gets, from its type label (the blueprint's
+// speaker_types): a group or pair, a WiiM, an Echo, or any speaker.
+enum CardIcon { ICON_SPEAKER, ICON_GROUP, ICON_WIIM, ICON_ALEXA };
+inline CardIcon card_icon(const std::string &type) {
+  auto has = [&](const char *s) { return type.find(s) != std::string::npos; };
+  if (has(" group") || has("stereo pair")) return ICON_GROUP;
+  if (has("WiiM")) return ICON_WIIM;
+  return type.rfind("Alexa", 0) == 0 ? ICON_ALEXA : ICON_SPEAKER;
+}
+enum CardAction { CARD_WAIT, CARD_CHOOSE, CARD_CLOSE };
+inline CardAction card_action(bool turned, bool chosen, uint32_t ms) {
+  if (turned) return ms >= CARD_SETTLE_MS ? CARD_CHOOSE : CARD_WAIT;
+  return ms >= (chosen ? CARD_LINGER_MS : CARD_CLOSE_MS) ? CARD_CLOSE : CARD_WAIT;
+}
+// Swipes waiting for Home Assistant, at most 4 either way.
+inline int queue_swipe(int queued, int dir) {
+  int n = queued + dir;
+  return n > 4 ? 4 : n < -4 ? -4 : n;
+}
+
+// A tap on the art: play (true) or pause? While an earlier tap still waits
+// for the speaker, the screen shows the play symbol, so a tap means play,
+// whichever way that earlier tap went.
+inline bool tap_wants_play(bool playing, bool waiting) { return waiting || !playing; }
+// The play symbol over the art: while paused, or while a tap waits.
+inline bool overlay_shown(bool playing, bool has_title, bool waiting) {
+  return waiting || (!playing && has_title);
+}
+
+// Shrink an RGB565 picture (stride in pixels) to size x size, each pixel
+// the average of the ones it covers.
+inline void shrink_rgb565(const uint16_t *src, int w, int h, int stride, uint16_t *dst, int size) {
+  for (int y = 0; y < size; y++) {
+    int y0 = y * h / size, y1 = (y + 1) * h / size;
+    for (int x = 0; x < size; x++) {
+      int x0 = x * w / size, x1 = (x + 1) * w / size;
+      uint32_t r = 0, g = 0, b = 0, n = 0;
+      for (int j = y0; j < y1; j++) {
+        for (int i = x0; i < x1; i++) {
+          uint16_t p = src[j * stride + i];
+          r += p >> 11;
+          g += (p >> 5) & 0x3F;
+          b += p & 0x1F;
+          n++;
+        }
+      }
+      if (n == 0) n = 1;
+      dst[y * size + x] = (uint16_t) (((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 | ((b + n / 2) / n));
+    }
+  }
+}
+
+// Round the corners of a square picture onto black, with soft edges.
+inline void round_corners(uint16_t *px, int size, int radius) {
+  for (int y = 0; y < radius; y++) {
+    for (int x = 0; x < radius; x++) {
+      float dx = radius - x - 0.5f, dy = radius - y - 0.5f;
+      float in = radius - std::sqrt(dx * dx + dy * dy) + 0.5f;  // 1 inside, 0 outside
+      if (in >= 1) continue;
+      uint32_t k = in <= 0 ? 0 : (uint32_t) (in * 32);
+      for (int i : {y * size + x, y * size + size - 1 - x, (size - 1 - y) * size + x,
+                    (size - 1 - y) * size + size - 1 - x}) {
+        uint32_t p = px[i];
+        px[i] = (uint16_t) (((p >> 11) * k / 32) << 11 | (((p >> 5) & 0x3F) * k / 32) << 5 |
+                            ((p & 0x1F) * k / 32));
+      }
+    }
+  }
+}
+
+// What identifies a cover. Home Assistant's link ends in a hash of the
+// picture ("...&cache=1a2b"), the same on every speaker; the rest of the
+// link differs by speaker. Without one, the whole link.
+inline std::string art_key(const std::string &path) {
+  size_t at = path.find("cache=");
+  if (at == std::string::npos) return path;
+  at += 6;
+  size_t end = path.find('&', at);
+  std::string key = path.substr(at, end == std::string::npos ? end : end - at);
+  return key.empty() ? path : key;
+}
+
+// ---- Deep sleep ------------------------------------------------------------
+
+// Sleep after: the choices the Display page cycles through. Only on battery.
+constexpr int SLEEP_CHOICES = 5;
+constexpr int SLEEP_DEFAULT = 1;  // 15 min
+inline int sleep_after_seconds(int i) {
+  static const int s[SLEEP_CHOICES] = {300, 900, 1800, 3600, 0};
+  return (i >= 0 && i < SLEEP_CHOICES) ? s[i] : s[SLEEP_DEFAULT];
+}
+inline const char *sleep_after_label(int i) {
+  static const char *l[SLEEP_CHOICES] = {"5 min", "15 min", "30 min", "1 hour", "Never"};
+  return (i >= 0 && i < SLEEP_CHOICES) ? l[i] : l[SLEEP_DEFAULT];
+}
+inline int sleep_after_next(int i, int step) {
+  int n = (i + step) % SLEEP_CHOICES;
+  return n < 0 ? n + SLEEP_CHOICES : n;
+}
+// Time for deep sleep: on battery (usb 0, not unknown), idle for the chosen
+// time, and up for at least a minute, so a knob can always be reached
+// after it starts.
+inline bool should_sleep(uint32_t idle_ms, uint32_t uptime_ms, int idx, int usb) {
+  int s = sleep_after_seconds(idx);
+  if (s <= 0 || usb != 0 || uptime_ms < 60000) return false;
+  return idle_ms >= (uint32_t) s * 1000u;
+}
+
+// ---- Song position, jumping to a spot, sleep timer --------------------------
+
+// Where the song is now: the last known position plus what has played since.
+inline int song_position(int pos, int duration, bool playing, uint32_t since_ms) {
+  int p = pos + (playing ? (int) (since_ms / 1000) : 0);
+  return p < 0 ? 0 : p > duration ? duration : p;
+}
+// "1:05". Minutes run on past an hour: "75:30".
+inline std::string clock_text(int s) {
+  if (s < 0) s = 0;
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%d:%02d", s / 60, s % 60);
+  return buf;
+}
+// Seconds per click: a song takes about a turn of the dial.
+inline int seek_step(int duration) {
+  return duration <= 600 ? 5 : duration <= 1800 ? 15 : duration <= 5400 ? 30 : 60;
+}
+// The dial moves to round times (from 1:23 to 1:25, not 1:28), and stops
+// just short of the end, or a jump there would skip the song.
+inline int seek_move(int at, int duration, int clicks) {
+  int step = seek_step(duration), last = duration > 3 ? duration - 3 : 0;
+  int from = clicks > 0 ? at / step : (at + step - 1) / step;
+  int to = (from + clicks) * step;
+  return to < 0 ? 0 : to > last ? last : to;
+}
+// Picking a spot or a sleep time: nothing is sent while the dial turns. Once
+// it rests this long the choice counts; without a turn the screen closes.
+constexpr uint32_t PICK_SETTLE_MS = 1500, PICK_CLOSE_MS = 6000;
+
+// Sleep timer, minutes; 0 is off.
+constexpr int TIMER_CHOICES = 10;
+inline int timer_choice(int i) {
+  static const int m[TIMER_CHOICES] = {0, 5, 10, 15, 20, 30, 45, 60, 90, 120};
+  return m[i < 0 ? 0 : i >= TIMER_CHOICES ? TIMER_CHOICES - 1 : i];
+}
+// From any number of minutes (a running timer's 27) to the next choice.
+inline int timer_move(int minutes, int clicks) {
+  int i = 0;
+  if (clicks > 0) {
+    while (i < TIMER_CHOICES - 1 && timer_choice(i + 1) <= minutes) i++;
+  } else {
+    while (i < TIMER_CHOICES - 1 && timer_choice(i) < minutes) i++;
+  }
+  return timer_choice(i + clicks);
+}
+// Whole minutes left, rounded up, so it says 30 at the start and 1 at the end.
+inline int timer_left(int32_t ms) { return ms <= 0 ? 0 : (ms + 59999) / 60000; }
 
 // ---- Wi-Fi -----------------------------------------------------------------
 

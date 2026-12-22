@@ -85,3 +85,28 @@ def test_wifi_reconnect_leaves_tap_to_allow():
     wifi = text.split("\nwifi:")[1].split("\nimprov_serial:")[0]
     assert "on_connect:" in wifi and "id(wifi_setup_waiting) = false" in wifi
     assert "id(wifi_setup_waiting) && wifi::global_wifi_component->is_connected()" in text
+
+
+def test_each_install_button_only_fits_its_own_chip():
+    # The USB plug's way up decides which chip the browser finds. The
+    # installer refuses a chip that isn't in the manifest, so neither
+    # program can end up on the wrong one.
+    site = (ROOT / "site" / "index.html").read_text()
+    assert 'manifest="firmware/volume-knob.manifest.json"' in site
+    assert 'manifest="firmware/second-chip.manifest.json"' in site
+    second = json.loads((ROOT / "second-chip" / "second-chip.manifest.json").read_text())
+    assert [b["chipFamily"] for b in second["builds"]] == ["ESP32"]
+    assert second["builds"][0]["parts"] == [{"path": "second-chip.bin", "offset": 0}]
+    # It sleeps at once, so don't wait for Wi-Fi setup.
+    assert second["new_install_improv_wait_time"] == 0
+    knob = make_manifest.build_manifest("1.2.3", "f.bin", "o.bin", b"x")
+    assert [b["chipFamily"] for b in knob["builds"]] == ["ESP32-S3"]
+
+
+def test_docs_link_to_the_install_section():
+    assert 'id="try-it"' in (ROOT / "site" / "index.html").read_text()
+
+
+def test_changelog_covers_this_version():
+    v = make_manifest.project_version(CONFIG.read_text())
+    assert f"## {v}\n" in (ROOT / "CHANGELOG.md").read_text()

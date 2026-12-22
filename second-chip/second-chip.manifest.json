@@ -1,0 +1,12 @@
+{
+  "name": "Second chip sleep program",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [{ "path": "second-chip.bin", "offset": 0 }]
+    }
+  ]
+}

@@ -4,10 +4,9 @@ What we've measured on one knob (GUITION JC3636K518C-I-YR1, built-in
 battery), and what drains it.
 
 **Short version:** the knob has a second chip that never sleeps as shipped.
-Until it's put to sleep, expect a charge to last about 3½ hours on the
-current release (0.12), or about a night with the deep sleep coming in
-0.13. [Putting it to sleep](#put-the-second-chip-to-sleep) takes
-about 15 minutes over USB. We're measuring how much that helps now.
+Until it's put to sleep, a charge lasts about 3½ hours in use, or about a
+night with the knob asleep. [Putting it to sleep](#put-the-second-chip-to-sleep)
+is a one-time step in your browser. We're measuring how much it helps.
 
 ## Results
 
@@ -16,7 +15,7 @@ about 15 minutes over USB. We're measuring how much that helps now.
 | Test | Firmware | Start | End | Time | Drain |
 | --- | --- | --- | --- | --- | --- |
 | In use: Wi-Fi on, normal use and testing | 0.12 and earlier | about 4.0 V, full | 3.40 V, empty (died at 2.56 V soon after) | about 3½ hours | about 30% an hour |
-| Asleep overnight: main chip in deep sleep, screen off | 0.13 test build | 4.02 V, full | 3.45 V, about 4% | 8 h 43 min | about 11% an hour |
+| Asleep overnight: main chip in deep sleep, screen off | 1.0 test build | 4.02 V, full | 3.45 V, about 4% | 8 h 43 min | about 11% an hour |
 
 An ESP32-S3 in deep sleep should use next to nothing, so the second row
 means something else on the board stays on.
@@ -25,8 +24,8 @@ means something else on the board stays on.
 
 | Test | Firmware | Start | End | Time | Drain |
 | --- | --- | --- | --- | --- | --- |
-| Asleep overnight | 0.13 test build | *to be measured* | | | |
-| In use | 0.13 test build | *to be measured* | | | |
+| Asleep overnight | 1.0 test build | *to be measured* | | | |
+| In use | 1.0 test build | *to be measured* | | | |
 
 ### Charging
 
@@ -66,6 +65,25 @@ goes into deep sleep as soon as the chip starts, for good. You lose only
 the factory Bluetooth audio, which this project doesn't use, and you can
 put it back.
 
+### In your browser
+
+1. Plug the knob into a computer with a USB-A to USB-C cable and open the
+   [install page](https://rclapp.github.io/ha-volume-knob/#try-it) in Chrome
+   or Edge.
+2. Under **Step 2**, tick the box and click **Put the second chip to sleep**.
+   If the plug is the wrong way up, the page says so: turn it over and click
+   again.
+3. When it's done, unplug the knob.
+
+This replaces the chip's factory Bluetooth audio firmware. Nobody publishes a
+copy of it, so if you might want it back, use the command line below, which
+makes a backup first.
+
+You only do this once. Updates to the knob's own firmware don't touch the
+second chip.
+
+### From the command line, with a backup
+
 You need a Mac or Linux computer, a USB-A to USB-C cable, and:
 
 ```bash
@@ -103,9 +121,6 @@ cd ha-volume-knob
    ```bash
    second-chip/second_chip.sh sleep /dev/cu.usbserial-10 ~/knob-second-chip-backup
    ```
-
-You only do this once. Updates to the knob's own firmware don't touch the
-second chip.
 
 To go back to the factory Bluetooth audio firmware:
 

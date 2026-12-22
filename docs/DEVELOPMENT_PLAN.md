@@ -389,6 +389,45 @@ Room, then hold on another speaker to move it.
   two knobs, write a "Several knobs" section in the README, and see whether
   the helper can be made automatic so a second knob is less setup.
 
+### Stage 5c: right after 1.0 (owner decision, 2026-12-22)
+
+Two features in one release, since both change how the knob decides where
+music plays and whose it is. Not in 1.0, which is nearly done.
+
+**Switch between Spotify accounts**
+- **Switching:** Favorites (swipe up) shows whose list it is at the top. A
+  tap on the name goes to the next account, and the knob remembers it. A
+  favorite plays from the chosen account.
+- **Everything else follows the music:** volume, play, skip, jump and move
+  act on the account that plays on the selected speaker, whichever is
+  chosen. When both or neither play there, the chosen one counts.
+- **Blueprint:** more than one "Now playing player", each a Home Assistant
+  Spotify entry of its own. One Spotify developer app serves them all (up to
+  5 added users, each with Premium). A sign-in lasts 6 months, so the setup
+  guide must say what to do when it runs out.
+- **Echo limit:** Spotify shows an Echo to the account linked in the Alexa
+  app. Another account sees it only after "Alexa, Spotify Connect", and users
+  report losing it again within a day. The knob can only move music to
+  speakers in that account's `source_list`; it should say so when one is
+  missing.
+- **To test first, with a second account:** after that command on one Echo,
+  does another Echo or an Alexa group show up too? How long does it last? Do
+  WiiMs show up without being used first?
+- **Other services later, in the same list:** Tidal through Music Assistant.
+  Amazon Music only as a start by name on an Echo: Music Assistant has no
+  source for it, and its playlists can't be listed.
+
+**Multi-room: group speakers from the knob**
+- **WiiMs:** add a WiiM to the one that plays, or take it out again, with
+  `media_player.join` and `unjoin`. To test: what the others do when the
+  leader leaves, and how long joining takes.
+- **Echos:** groups are made in the Alexa app; the knob uses those that
+  exist, as it does now.
+- **Volume:** a group made here turns like an Alexa group does, each speaker
+  by the same step.
+- **Open:** the gesture. The speaker cards are the natural place, but a hold
+  there already moves the music.
+
 ### Stage 6: daily use test (about a week)
 
 - Use it normally. Note anything slow, confusing or unreliable.

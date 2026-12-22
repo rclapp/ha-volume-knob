@@ -49,7 +49,7 @@ flowchart LR
 | **The knob** | GUITION **JC3636K518C-I-YR1** (with built-in battery), sold on AliExpress as "1.85-inch knob screen ESP32-S3 development board", about $49 delivered to the US (December 2026). The same board is sold as the Waveshare ESP32-S3-Knob-Touch-LCD-1.8. |
 | **A cable** | USB-A to USB-C, for the first install. |
 | **A computer** | With Chrome or Edge, for the first install over USB. |
-| **Home Assistant** | 2024.10 or later, with the ESPHome integration. No add-ons needed. |
+| **Home Assistant** | 2025.4 or later, with the ESPHome integration. No add-ons needed. |
 | **Speakers** | Any `media_player` that supports setting the volume. Alexa speaker groups need [Alexa Media Player](https://github.com/alandtse/alexa_media_player). |
 
 See [How it works](docs/HOW_IT_WORKS.md) for the details, and its

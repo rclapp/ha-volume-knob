@@ -1253,11 +1253,12 @@ actions:
           art_path: >-
             {#- Some players (Alexa, WiiM) give a remote HTTPS link the knob
                 can't load, and Home Assistant's copy of it can be slow. When
-                the playback player plays the same song, use its picture
+                the playback player has the same song, playing or paused (so
+                a pause doesn't change the picture), use its picture
                 (Spotify's loads fast); otherwise Home Assistant's local copy. -#}
             {%- set a = (state_attr(player, 'media_title') or '') | string -%}
             {%- set b = (state_attr(playback, 'media_title') or '') | string -%}
-            {%- set same = player != playback and is_state(playback, 'playing') and a != ''
+            {%- set same = player != playback and states(playback) in ['playing', 'paused'] and a != ''
                   and (a == b or ([a | length, b | length] | min >= 40
                                and (a.startswith(b | trim) or b.startswith(a | trim)))) -%}
             {%- set pic = (state_attr(playback, 'entity_picture') if same else none)

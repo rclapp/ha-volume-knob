@@ -1588,3 +1588,14 @@ async def test_volume_change_on_spotifys_speaker_asks_nothing(hass, calls):
     echo(hass, "media_player.kitchen", "Song", volume_level=0.6)
     await hass.async_block_till_done()
     assert not calls["update"]
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_pause_keeps_the_same_picture(hass, calls):
+    """A WiiM's link to the cover differs from Spotify's."""
+    art = []
+    for state in ("playing", "paused"):
+        song(hass, "media_player.kitchen", state=state, friendly_name="Kitchen", entity_picture="/wiim.jpg")
+        song(hass, state=state, source="Kitchen", entity_picture="/spotify.jpg")
+        art.append((await shown_on(hass, calls, "media_player.kitchen"))["art_path"])
+    assert art == ["/spotify.jpg", "/spotify.jpg"]

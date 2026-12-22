@@ -1,13 +1,15 @@
 """Run the volume knob blueprint on Home Assistant's automation engine."""
 
+import hashlib
 from pathlib import Path
 import shutil
 
 import pytest
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 BLUEPRINT = Path(__file__).parents[1] / "blueprints/automation/volume_knob.yaml"
 KNOB = "knob-device-id"
@@ -722,6 +724,81 @@ async def test_move_spotify_to_speaker_it_cannot_see(hass, calls):
     spotify(hass)
     assert await move_to(hass, calls, "media_player.kitchen") == ["Kitchen isn't in Spotify"]
     assert calls["select_source"] == []
+
+
+WIIM_UUID = "uuid:FF970016-0000-1111-2222-3333FF970016"
+WIIM_SPOTIFY_ID = hashlib.sha1(b"FF9700160000111122223333").hexdigest()
+
+
+def wiim_device(hass, entity_id, domain="wiim", identifier=WIIM_UUID):
+    """Give an entity a device, as the WiiM integration does."""
+    entry = MockConfigEntry(domain=domain)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(domain, identifier)}
+    )
+    hass.states.async_remove(entity_id)  # or the registry picks another name
+    er.async_get(hass).async_get_or_create(
+        "media_player", domain, entity_id, config_entry=entry, device_id=device.id,
+        suggested_object_id=entity_id.split(".")[1],
+    )
+
+
+def kitchen_wiim(hass, **kwargs):
+    wiim_device(hass, "media_player.kitchen", **kwargs)
+    hass.states.async_set("media_player.kitchen", "idle", {"volume_level": 0.3, "friendly_name": "Kitchen"})
+
+
+@pytest.mark.parametrize(
+    "ids", [{}, {"domain": "linkplay", "identifier": "FF970016000011112222" + "3333FF970016"}]
+)
+async def test_move_spotify_to_wiim_listed_by_its_id(hass, calls, ids):
+    kitchen_wiim(hass, **ids)
+    spotify(hass, devices=[*SPOTIFY_DEVICES, WIIM_SPOTIFY_ID])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert calls["select_source"][-1].data["source"] == WIIM_SPOTIFY_ID
+    # Now Spotify plays there, under the ID.
+    calls["select_source"].clear()
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Already playing here"]
+    assert calls["select_source"] == []
+
+
+@pytest.mark.parametrize("order", [1, -1])
+async def test_move_prefers_the_name_over_the_id(hass, calls, order):
+    kitchen_wiim(hass)
+    spotify(hass, devices=["Kitchen", WIIM_SPOTIFY_ID][::order])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert calls["select_source"][-1].data["source"] == "Kitchen"
+
+
+async def test_another_wiims_id_is_not_this_speaker(hass, calls):
+    kitchen_wiim(hass)
+    spotify(hass, devices=[*SPOTIFY_DEVICES, "0" * 40])
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Kitchen isn't in Spotify"]
+
+
+async def test_favorite_plays_on_wiim_listed_by_its_id(hass, calls):
+    kitchen_wiim(hass)
+    spotify(hass, state="idle", devices=[*SPOTIFY_DEVICES, WIIM_SPOTIFY_ID])
+    assert await play_favorite(hass, calls, "media_player.kitchen", 0) == ["Playing Jazz"]
+    assert calls["select_source"][-1].data["source"] == WIIM_SPOTIFY_ID
+    assert calls["play_media"][-1].data["media_content_id"] == "spotify:playlist:AbC123"
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_song_and_volume_from_spotify_on_wiim_by_its_id(hass, calls):
+    kitchen_wiim(hass)
+    hass.states.async_set(
+        "media_player.spotify",
+        "playing",
+        {"media_title": "Song", "source": WIIM_SPOTIFY_ID, "volume_level": 0.4, "supported_features": 4},
+    )
+    hass.states.async_set(HELPER, "media_player.kitchen")
+    await hass.async_block_till_done()
+    status = calls["status"][-1].data
+    assert (status["title"], status["volume"]) == ("Song", 40)
+    await knob(hass, "rotate", steps=1, turn_base=40, turn_total=1)
+    assert volume_calls(calls) == [(("media_player.spotify",), 0.42)]
 
 
 async def test_move_nothing_playing(hass, calls):

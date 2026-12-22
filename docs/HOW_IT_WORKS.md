@@ -103,7 +103,10 @@ Favorites with no answer in 5 s says "Couldn't load favorites".
 
 **Moving the music** (`move_here`): if Spotify plays somewhere else and
 lists the selected speaker as a device (matched by name, without case),
-Spotify moves there. Other music on a speaker that can group (a WiiM) is
+Spotify moves there. A WiiM that hasn't played Spotify lately is often listed
+by a 40-digit code, its Spotify ID, instead of its name; the blueprint works
+that code out from the WiiM's own ID (WiiM or LinkPlay integration), so it is
+matched too. Other music on a speaker that can group (a WiiM) is
 joined with the selected speaker, so it plays on both. Otherwise the knob
 says why: "Already playing here", "X isn't in Spotify", "Can't move this
 music" or "Nothing playing".
@@ -272,7 +275,7 @@ how each stage was tested.
 | | Minimum | Tested with |
 | --- | --- | --- |
 | Knob | GUITION JC3636K518C-I-YR1 or Waveshare ESP32-S3-Knob-Touch-LCD-1.8 | JC3636K518C-I-YR1 |
-| Home Assistant | 2024.10 (blueprint) | 2026.12 |
+| Home Assistant | 2025.4 (blueprint) | 2026.12 |
 | ESPHome (to build) | 2026.12.0 | 2026.12.1 |
 | Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
 | Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP branch `test/knob-combined` |
@@ -317,7 +320,7 @@ Known limits, roughly in order of how much you'd notice them:
 | Problem | Try |
 | --- | --- |
 | "No answer. Update the blueprint" after a hold, or "Couldn't load favorites" | The blueprint is older than the knob: re-import it (GitHub can serve the old file for about 5 minutes). Check **Knob ESPHome name** is set in the automation, and the automation's traces. |
-| "X isn't in Spotify" | Spotify doesn't list that speaker as a device, or names it differently. Play something on it once from the Spotify app, or rename it to match. |
+| "X isn't in Spotify" | Spotify doesn't list that speaker as a device, or names it differently. For a WiiM, first re-import the blueprint: older versions missed a WiiM that Spotify lists by a code. Otherwise, play something on it once from the Spotify app, or rename it to match. |
 | Album art says "Artwork didn't load" | The download timed out (4 s), usually on a weak or crowded Wi-Fi link. The next song tries again. Move the knob closer to an access point, or onto a quieter one. |
 | Album art never shows | Check the art is a JPEG (Spotify's is). If Home Assistant isn't on port 8123, set **Home Assistant URL for album art** in the automation. The knob's logs show the URL it tried. |
 | Knob says "No Wi-Fi. Tap to allow setup" | It lost its network for over a minute. If the router is just restarting, wait; otherwise tap and set it up over Bluetooth ([Changing Wi-Fi](SECURITY.md#changing-wi-fi)). |

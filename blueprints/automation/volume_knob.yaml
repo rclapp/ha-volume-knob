@@ -19,7 +19,7 @@ blueprint:
     the event format and the matching ESPHome config.
   domain: automation
   homeassistant:
-    min_version: "2024.10.0"
+    min_version: "2025.4.0"
   source_url: https://github.com/rclapp/ha-volume-knob/blob/main/blueprints/automation/volume_knob.yaml
   input:
     knob:
@@ -233,6 +233,30 @@ actions:
       target: >-
         {% set t = states(helper) %}
         {{ t if t in targets else targets[0] }}
+      # Spotify often lists a WiiM that hasn't played lately by its Spotify
+      # device ID, a long code, instead of its name. That ID is the SHA-1 of
+      # the first 24 digits of the WiiM's own ID, so work it out here and
+      # accept it wherever Spotify's name for a speaker is compared.
+      spotify_ids: >-
+        {% set ns = namespace(out={}) %}
+        {% for t in targets %}
+          {% set m = state_attr(t, 'speaker_group_members') %}
+          {% if not (m is list and m | count > 0) %}
+            {% set o = overrides.get(t, t) if overrides is mapping else t %}
+            {% for e in [t, o] | unique %}
+              {% for i in device_attr(e, 'identifiers') or [] %}
+                {% if i | count > 1 and i[0] in ['wiim', 'linkplay'] %}
+                  {% set u = i[1] | string | replace('uuid:', '')
+                             | replace('-', '') | upper %}
+                  {% if u | regex_match('^[0-9A-F]{32}$') %}
+                    {% set ns.out = dict(ns.out, **{t: u[:24] | sha1}) %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            {% endfor %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.out }}
       members: >-
         {% set m = state_attr(target, 'speaker_group_members') %}
         {{ m if m is list and m | count > 0 else [target] }}
@@ -249,7 +273,8 @@ actions:
         {% set dev = state_attr(playback, 'source') %}
         {% set name = state_attr(target, 'friendly_name') or target %}
         {{ [playback] if spotify_volume and is_state(playback, 'playing')
-           and dev is string and dev | lower == name | lower
+           and dev is string
+           and dev | lower in [name | lower, spotify_ids.get(target)]
            and (state_attr(playback, 'supported_features') | int(0))
                | bitwise_and(4) > 0
            else volume_players }}
@@ -308,7 +333,7 @@ actions:
         {% set dev = state_attr(playback, 'source') %}
         {% set names = ([sp] if group else ns.c) | map('state_attr', 'friendly_name')
                        | select('string') | map('lower') | list %}
-        {% set on_sp = dev is not string or dev | lower in names %}
+        {% set on_sp = dev is not string or dev | lower in names + [spotify_ids.get(sp)] %}
         {% if source not in ['follow', 'auto'] %}{{ playback }}
         {% elif on %}{{ on[0] }}
         {% elif source == 'follow' and is_state(playback, 'playing')
@@ -497,11 +522,13 @@ actions:
         sequence:
           - variables:
               dest_name: &dest_name "{{ state_attr(target, 'friendly_name') or target }}"
-              # Spotify Connect device names, matched without case.
+              # Spotify Connect device names, matched without case; else the
+              # speaker's Spotify ID (spotify_ids above).
               spotify_device: &spotify_device >-
                 {% set ns = namespace(out='') %}
                 {% for d in state_attr(playback, 'source_list') or [] %}
-                  {% if d is string and d | lower == dest_name | lower %}
+                  {% if d is string and (d | lower == dest_name | lower
+                        or (not ns.out and d == spotify_ids.get(target))) %}
                     {% set ns.out = d %}
                   {% endif %}
                 {% endfor %}
@@ -509,7 +536,8 @@ actions:
               spotify_on: "{{ is_state(playback, 'playing') }}"
               spotify_here: >-
                 {% set dev = state_attr(playback, 'source') %}
-                {{ dev is string and dev | lower == dest_name | lower }}
+                {{ dev is string
+                   and dev | lower in [dest_name | lower, spotify_ids.get(target)] }}
               # Not Spotify: the first other speaker in the list that plays.
               moving_from: >-
                 {% set ns = namespace(out='') %}
@@ -688,7 +716,7 @@ actions:
                                       - condition: template
                                         value_template: >-
                                           {{ (state_attr(playback, 'source') or '') | lower
-                                             != spotify_device | lower }}
+                                             not in [dest_name | lower, spotify_device | lower] }}
                                     then:
                                       - action: media_player.select_source
                                         continue_on_error: true
@@ -698,7 +726,7 @@ actions:
                                           source: "{{ spotify_device }}"
                                       - wait_template: >-
                                           {{ (state_attr(playback, 'source') or '') | lower
-                                             == spotify_device | lower }}
+                                             in [dest_name | lower, spotify_device | lower] }}
                                         timeout: "00:00:05"
                                         continue_on_timeout: true
                                   - action: media_player.play_media
@@ -778,7 +806,8 @@ actions:
             {% set dev = state_attr(playback, 'source') %}
             {% set name = state_attr(shown, 'friendly_name') or shown %}
             {{ [playback] if spotify_volume and is_state(playback, 'playing')
-               and dev is string and dev | lower == name | lower
+               and dev is string
+               and dev | lower in [name | lower, spotify_ids.get(shown)]
                and (state_attr(playback, 'supported_features') | int(0))
                    | bitwise_and(4) > 0
                else shown_players }}

@@ -1,5 +1,6 @@
 """Run the volume knob blueprint on Home Assistant's automation engine."""
 
+from datetime import timedelta
 import hashlib
 from pathlib import Path
 import shutil
@@ -9,7 +10,12 @@ from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 BLUEPRINT = Path(__file__).parents[1] / "blueprints/automation/volume_knob.yaml"
 KNOB = "knob-device-id"
@@ -92,6 +98,8 @@ async def calls(hass, request):
             "status": ("esphome", "volume_knob_show_status"),
             "message": ("esphome", "volume_knob_show_message"),
             "types": ("esphome", "volume_knob_show_speaker_types"),
+            "progress": ("esphome", "volume_knob_show_progress"),
+            "seek": ("media_player", "media_seek"),
             "join": ("media_player", "join"),
             "favorites": ("esphome", "volume_knob_show_favorites"),
             "play_media": ("media_player", "play_media"),
@@ -1233,3 +1241,141 @@ async def test_types_are_only_sent_when_asked(hass, calls):
     await knob(hass, "refresh")
     await knob(hass, "next_target")
     assert calls["types"] == []
+
+
+# ---- Song position, jumping to a spot, sleep timer (knob 0.13) -----------
+
+
+def song(hass, entity="media_player.spotify", state="playing", ago=10, **attrs):
+    hass.states.async_set(entity, state, {
+        "media_title": "Song", "media_duration": 180, "media_position": 60,
+        "media_position_updated_at": dt_util.utcnow() - timedelta(seconds=ago),
+        "supported_features": 2 | 1 | 4, "volume_level": 0.5, **attrs,
+    })
+
+
+@pytest.mark.parametrize(("state", "attrs", "position", "duration", "can"), [
+    ("playing", {}, 70, 180, True),
+    ("paused", {}, 60, 180, True),
+    ("playing", {"media_position": 175}, 180, 180, True),  # not past the end
+    ("playing", {"supported_features": 1}, 70, 180, False),
+    ("playing", {"media_duration": None}, 0, 0, False),
+    ("playing", {"media_position": None}, 0, 0, False),
+    ("playing", {"ago": 900}, 0, 0, False),  # out of date
+    ("paused", {"ago": 900}, 60, 180, True),
+    ("idle", {}, 0, 0, False),
+])
+async def test_song_position(hass, calls, state, attrs, position, duration, can):
+    song(hass, state=state, **attrs)
+    await hass.async_block_till_done()
+    calls["status"].clear()
+    await knob(hass, "progress")
+    data = calls["progress"][-1].data
+    assert abs(data["position"] - position) <= 1
+    assert (data["duration"], data["can_seek"], data["title"]) == (duration, can, "Song")
+    assert calls["status"] == []
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_song_position_from_spotify_playing_on_an_echo(hass, calls):
+    """The Echo shows the song but can't jump: Spotify can."""
+    song(hass, source="Office")
+    song(hass, "media_player.office", friendly_name="Office", media_duration=0, supported_features=1)
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "seek", position=90, title="Song")
+    assert calls["seek"][0].data == {"entity_id": ["media_player.spotify"], "seek_position": 90}
+
+
+async def test_seek_while_playing(hass, calls):
+    song(hass)
+    await knob(hass, "seek", position=90, title="Song")
+    assert [c.data["seek_position"] for c in calls["seek"]] == [90]
+    assert calls["play"] == [] and calls["message"] == []
+
+
+async def test_seek_while_paused_starts_the_song(hass, calls):
+    song(hass, state="paused")
+    await knob(hass, "seek", position=0, title="Song")
+    assert len(calls["seek"]) == 1 and len(calls["play"]) == 1
+
+
+@pytest.mark.parametrize(("attrs", "data", "message"), [
+    ({}, {"position": 90, "title": "Last song"}, "The song changed"),
+    ({"supported_features": 1}, {"position": 90, "title": "Song"}, "Can't jump in this song"),
+    ({}, {"position": 200, "title": "Song"}, "Can't jump in this song"),
+    ({}, {"title": "Song"}, "Can't jump in this song"),
+])
+async def test_seek_refused(hass, calls, attrs, data, message):
+    song(hass, **attrs)
+    await knob(hass, "seek", **data)
+    assert calls["seek"] == []
+    assert calls["message"][-1].data["message"] == message
+
+
+def pausing(hass):
+    """media_pause that really pauses, noting the volume at that moment."""
+    at = []
+
+    async def pause(call):
+        for e in call.data["entity_id"]:
+            old = hass.states.get(e)
+            at.append(old.attributes.get("volume_level"))
+            hass.states.async_set(e, "paused", old.attributes)
+
+    hass.services.async_register("media_player", "media_pause", pause)
+    return at
+
+
+async def test_sleep_timer_fades_stops_and_restores(hass, calls):
+    song(hass, "media_player.kitchen", volume_level=0.4)
+    song(hass)
+    at = pausing(hass)
+    # Set on the kitchen (2); the group is selected now.
+    hass.states.async_set(HELPER, GROUP)
+    await hass.async_block_till_done()
+    calls["volume"].clear()
+    await fire_and_run(hass, "sleep_stop", index=2)
+    levels = [c.data["volume_level"] for c in calls["volume"]]
+    assert {tuple(c.data["entity_id"]) for c in calls["volume"]} == {("media_player.kitchen",)}
+    assert levels == sorted(levels[:8], reverse=True) + [0.4]
+    assert levels[7] == 0.08 and len(at) == 1
+    assert hass.states.get("media_player.kitchen").attributes["volume_level"] == 0.4
+    assert calls["message"][-1].data["message"] == "Good night"
+
+
+async def test_sleep_timer_cancelled_by_a_touch(hass, calls):
+    song(hass, "media_player.kitchen", volume_level=0.4)
+    song(hass)
+    at = pausing(hass)
+    await fire_and_run(hass, "sleep_stop", index=2, cancel_after=3)
+    assert at == []
+    assert 3 <= len(calls["volume"]) <= 5
+    assert hass.states.get("media_player.kitchen").attributes["volume_level"] == 0.4
+    assert calls["message"][-1].data["message"] == "Music stays on"
+
+
+async def test_sleep_timer_with_nothing_playing(hass, calls):
+    song(hass, state="paused")
+    await knob(hass, "sleep_stop", index=2)
+    assert calls["volume"] == [] and calls["pause"] == []
+
+
+async def fire_and_run(hass, action, cancel_after=None, **data):
+    """Fire a knob event and pass the time until its run has ended."""
+    import asyncio
+
+    hass.bus.async_fire("esphome.volume_knob",
+                        {"device_id": KNOB, "action": action, **{k: str(v) for k, v in data.items()}})
+    at = dt_util.utcnow()
+    for i in range(24):
+        for _ in range(12):
+            await asyncio.sleep(0)
+        if cancel_after == i:
+            hass.bus.async_fire("esphome.volume_knob", {"device_id": KNOB, "action": "sleep_cancel"})
+            cancel_after = None
+        else:
+            at += timedelta(seconds=2.6)
+            async_fire_time_changed(hass, at)
+        await asyncio.sleep(0.01)
+    await hass.async_block_till_done()

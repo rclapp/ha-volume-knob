@@ -89,6 +89,10 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `play_favorite` | `index`, from 0, and `name` from 0.13 | Tap a favorite | Plays it on the selected speaker, then answers with `show_message` |
 | `select_target` | `index`, from 0 | Tap a speaker in the list, before 0.12 | That speaker or group |
 | `speaker_types` | | The speaker list is new to the knob, from 0.13 | Answers with `show_speaker_types` (`types`, as `a\|b\|c`), for the speaker cards |
+| `progress` | | The knob wants the song's position, from 0.13 | Answers with `show_progress` (`title`, `position` and `duration` in seconds, `can_seek`) |
+| `seek` | `position` in seconds, `title` | A spot was picked in the song, from 0.13 | Jumps there, and plays if paused; nothing if the song has changed |
+| `sleep_stop` | `index` of the speaker the timer was set on | The sleep timer ended, from 0.13 | Fades out over about 20 s, stops the music, then puts the volume back |
+| `sleep_cancel` | | A touch or turn during that fade, from 0.13 | Puts the volume back and lets the music play on |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
 After every change, and whenever a watched player changes, the blueprint

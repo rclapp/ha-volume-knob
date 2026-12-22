@@ -230,9 +230,14 @@ actions:
       knob_action: >-
         {{ trigger.event.data.action | default('') if trigger.id == 'knob'
         else 'refresh' }}
+      # The sleep timer names its own speaker: another one may have been
+      # selected since it was set.
       target: >-
         {% set t = states(helper) %}
-        {{ t if t in targets else targets[0] }}
+        {% set i = trigger.event.data.index | default('') | string
+                   if knob_action == 'sleep_stop' else '' %}
+        {{ targets[i | int] if i | regex_match('^[0-9]+$') and i | int < targets | count
+           else t if t in targets else targets[0] }}
       # Spotify often lists a WiiM that hasn't played lately by its Spotify
       # device ID, a long code, instead of its name. That ID is the SHA-1 of
       # the first 24 digits of the WiiM's own ID, so work it out here and
@@ -880,6 +885,226 @@ actions:
                   {% set ns.out = ns.out + [label[:27] ~ '...' if label | length > 30 else label] %}
                 {% endfor %}
                 {{ ns.out | join('|') }}
+      - alias: "Song position and jumping to a spot (knob 0.13+)"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action in ['progress', 'seek'] }}"
+        sequence:
+          - variables:
+              # The player that knows where the song is: the playback player
+              # (Spotify) when it has the same song, since an Echo can't
+              # jump; else the one shown. One that can jump goes first.
+              seek_player: >-
+                {% set ns = namespace(can='', any='') %}
+                {% for e in [playback, player] | unique %}
+                  {#- Some players stop reporting it: a position that would
+                      be well past the end of the song is out of date. -#}
+                  {% set at = as_timestamp(state_attr(e, 'media_position_updated_at'), 0) %}
+                  {% set end = state_attr(e, 'media_position') | float(0)
+                               + (now().timestamp() - at if at > 0 and is_state(e, 'playing') else 0) %}
+                  {% if states(e) in ['playing', 'paused']
+                        and end <= state_attr(e, 'media_duration') | float(0) + 10
+                        and state_attr(e, 'media_duration') | float(0) > 0
+                        and state_attr(e, 'media_position') is number
+                        and state_attr(e, 'media_title') == state_attr(player, 'media_title') %}
+                    {% if not ns.any %}{% set ns.any = e %}{% endif %}
+                    {% if not ns.can and state_attr(e, 'supported_features') | int(0)
+                                         | bitwise_and(2) > 0 %}
+                      {% set ns.can = e %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.can or ns.any }}
+              can_seek: >-
+                {{ seek_player != '' and state_attr(seek_player, 'supported_features')
+                   | int(0) | bitwise_and(2) > 0 }}
+              length: "{{ state_attr(seek_player, 'media_duration') | int(0) if seek_player else 0 }}"
+          - choose:
+              - conditions: "{{ knob_action == 'progress' and node | string | length > 0 }}"
+                sequence:
+                  - action: "esphome.{{ node }}_show_progress"
+                    continue_on_error: true
+                    data:
+                      title: "{{ state_attr(player, 'media_title') or '' }}"
+                      # Players report the position now and then, with the
+                      # time it was true: add what has played since.
+                      position: >-
+                        {% if seek_player %}
+                          {% set at = as_timestamp(state_attr(seek_player, 'media_position_updated_at'), 0) %}
+                          {% set since = now().timestamp() - at
+                                         if at > 0 and is_state(seek_player, 'playing') else 0 %}
+                          {% set pos = state_attr(seek_player, 'media_position') + ([since, 0] | max) %}
+                          {{ [pos | int, length] | min }}
+                        {% else %}0{% endif %}
+                      duration: "{{ length }}"
+                      can_seek: "{{ can_seek }}"
+              - conditions: "{{ knob_action == 'seek' }}"
+                sequence:
+                  - variables:
+                      spot: "{{ trigger.event.data.position | default(-1) | int(-1) }}"
+                      was_paused: "{{ seek_player != '' and is_state(seek_player, 'paused') }}"
+                      # The spot was picked in one song: not in the next.
+                      same_song: >-
+                        {{ trigger.event.data.title | default('') | string | trim
+                           == (state_attr(player, 'media_title') or '') | string | trim }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ can_seek and same_song and 0 <= spot <= length }}"
+                    then:
+                      - action: media_player.media_seek
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ seek_player }}"
+                        data:
+                          seek_position: "{{ spot }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ was_paused }}"
+                        then:
+                          - action: media_player.media_play
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ seek_player }}"
+                      # Spotify is only read every 30 s: ask it now.
+                      - if:
+                          - condition: template
+                            value_template: "{{ seek_player == playback }}"
+                        then:
+                          - delay:
+                              milliseconds: 700
+                          - action: homeassistant.update_entity
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ playback }}"
+                    else:
+                      - if:
+                          - condition: template
+                            value_template: "{{ node | string | length > 0 }}"
+                        then:
+                          - action: "esphome.{{ node }}_show_message"
+                            continue_on_error: true
+                            data:
+                              message: >-
+                                {{ "Can't jump in this song" if same_song else 'The song changed' }}
+      - alias: "Sleep timer (knob 0.13+): fade out, stop, put the volume back"
+        conditions:
+          - condition: template
+            value_template: "{{ knob_action == 'sleep_stop' and is_state(player, 'playing') }}"
+        sequence:
+          - variables:
+              stop_player: "{{ player }}"
+              before: >-
+                {% set ns = namespace(out=[]) %}
+                {% for e in turn_players %}
+                  {% set v = state_attr(e, 'volume_level') %}
+                  {% if states(e) not in ['unavailable', 'unknown'] and v is number and v > 0 %}
+                    {% set ns.out = ns.out + [{'entity': e, 'level': v | round(2)}] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.out }}
+          # 8 steps down to a fifth of the volume, about 20 s. Any touch or
+          # turn of the knob meanwhile (sleep_cancel) keeps the music on.
+          - repeat:
+              sequence:
+                - variables:
+                    part: "{{ 1 - 0.1 * repeat.index }}"
+                - repeat:
+                    for_each: "{{ before | map(attribute='level') | unique | list }}"
+                    sequence:
+                      - action: media_player.volume_set
+                        continue_on_error: true
+                        target:
+                          entity_id: >-
+                            {{ before | selectattr('level', 'eq', repeat.item)
+                               | map(attribute='entity') | list }}
+                        data:
+                          volume_level: "{{ (repeat.item * part) | round(2) }}"
+                - wait_for_trigger:
+                    - trigger: event
+                      event_type: esphome.volume_knob
+                      event_data:
+                        device_id: !input knob
+                        action: sleep_cancel
+                  timeout:
+                    milliseconds: 2500
+                  continue_on_timeout: true
+              until:
+                - condition: template
+                  value_template: "{{ wait.trigger is not none or repeat.index >= 8 }}"
+          - variables:
+              keep_on: "{{ wait.trigger is not none }}"
+          - if:
+              - condition: template
+                value_template: "{{ not keep_on }}"
+            then:
+              - action: >-
+                  media_player.media_{{ 'pause' if state_attr(stop_player, 'supported_features')
+                  | int(0) | bitwise_and(1) > 0 else 'play_pause' }}
+                continue_on_error: true
+                target:
+                  entity_id: "{{ stop_player }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ stop_player == playback }}"
+                then:
+                  - action: homeassistant.update_entity
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ playback }}"
+              # Quiet first: the volume comes back only once it has stopped.
+              - wait_template: "{{ not is_state(stop_player, 'playing') }}"
+                timeout: "00:00:08"
+                continue_on_timeout: true
+              - delay:
+                  seconds: 1
+          # Put the volume back, and make sure of it: tomorrow's music
+          # shouldn't start at a whisper.
+          - repeat:
+              sequence:
+                - repeat:
+                    for_each: "{{ before | map(attribute='level') | unique | list }}"
+                    sequence:
+                      - action: media_player.volume_set
+                        continue_on_error: true
+                        target:
+                          entity_id: >-
+                            {{ before | selectattr('level', 'eq', repeat.item)
+                               | map(attribute='entity') | list }}
+                        data:
+                          volume_level: "{{ repeat.item }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ turn_players == [playback] }}"
+                  then:
+                    - action: homeassistant.update_entity
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ playback }}"
+                - wait_template: >-
+                    {% set ns = namespace(done=true) %}
+                    {% for p in before %}
+                      {% set v = state_attr(p.entity, 'volume_level') %}
+                      {% if not (v is number and (v - p.level) | abs < 0.04) %}
+                        {% set ns.done = false %}
+                      {% endif %}
+                    {% endfor %}
+                    {{ ns.done }}
+                  timeout: "00:00:05"
+                  continue_on_timeout: true
+              until:
+                - condition: template
+                  value_template: "{{ wait.completed or repeat.index >= 3 }}"
+          - if:
+              - condition: template
+                value_template: "{{ node | string | length > 0 }}"
+            then:
+              - action: "esphome.{{ node }}_show_message"
+                continue_on_error: true
+                data:
+                  message: >-
+                    {{ 'Music stays on' if keep_on
+                       else "Couldn't stop the music" if is_state(stop_player, 'playing')
+                       else 'Good night' }}
       - alias: "Long press or swipe: choose another speaker or group"
         conditions:
           - condition: template
@@ -898,7 +1123,7 @@ actions:
   # Send what the screen shows. Variables here are read after the change.
   - if:
       - condition: template
-        value_template: "{{ node | string | length > 0 }}"
+        value_template: "{{ node | string | length > 0 and knob_action != 'progress' }}"
     then:
       - variables:
           shown: >-

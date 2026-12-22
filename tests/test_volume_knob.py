@@ -1379,3 +1379,107 @@ async def fire_and_run(hass, action, cancel_after=None, **data):
             async_fire_time_changed(hass, at)
         await asyncio.sleep(0.01)
     await hass.async_block_till_done()
+
+
+# ---- Speakers that say "playing" after the music has left ----------------
+
+
+def echo(hass, entity, title, state="playing", **attrs):
+    hass.states.async_set(entity, state, {
+        "friendly_name": entity.split(".")[1].title(), "media_title": title, "volume_level": 0.3,
+        "entity_picture": "https://i.scdn.co/image/x", **attrs,
+    })
+
+
+async def shown_on(hass, calls, target):
+    hass.states.async_set(HELPER, "media_player.other")
+    hass.states.async_set(HELPER, target)
+    await hass.async_block_till_done()
+    return calls["status"][-1].data
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+@pytest.mark.parametrize("state", ["playing", "paused"])
+async def test_echo_still_claiming_spotifys_song_is_idle(hass, calls, state):
+    echo(hass, "media_player.office", "Song")
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, state=state, source="Kitchen")
+    data = await shown_on(hass, calls, "media_player.office")
+    assert (data["playing"], data["title"], data["art_path"]) == (False, "", "")
+    data = await shown_on(hass, calls, "media_player.kitchen")
+    assert (data["playing"], data["title"]) == (True, "Song")
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_song_left_behind_when_spotify_moved(hass, calls, freezer):
+    """The Echo keeps the last song it played; Spotify has gone on to others."""
+    echo(hass, "media_player.office", "Last song")
+    freezer.tick(60)
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, source="Kitchen")
+    freezer.tick(5)
+    data = await shown_on(hass, calls, "media_player.office")
+    assert (data["playing"], data["title"], data["art_path"]) == (False, "", "")
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_someone_elses_spotify_is_shown_until_it_stops_changing(hass, calls, freezer):
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, source="Kitchen")
+    freezer.tick(90)
+    echo(hass, "media_player.office", "Their song")
+    assert (await shown_on(hass, calls, "media_player.office"))["title"] == "Their song"
+    freezer.tick(500)
+    assert (await shown_on(hass, calls, "media_player.office"))["title"] == ""
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+@pytest.mark.parametrize(("source", "attrs"), [
+    ("Office", {}),  # Spotify is right here
+    ("Everywhere", {}),  # on something the knob doesn't know: it may be here
+])
+async def test_real_song_is_kept(hass, calls, source, attrs):
+    echo(hass, "media_player.office", "Song", **attrs)
+    spotify(hass, source=source)
+    assert (await shown_on(hass, calls, "media_player.office"))["title"] == "Song"
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_other_music_is_kept_while_spotify_plays_elsewhere(hass, calls, freezer):
+    echo(hass, "media_player.office", "Radio", entity_picture="https://example/x")
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, source="Kitchen")
+    freezer.tick(3600)
+    assert (await shown_on(hass, calls, "media_player.office"))["title"] == "Radio"
+
+
+async def test_move_asks_spotify_until_it_is_there(hass, calls):
+    """Spotify's first answers can still name the old speaker."""
+    kitchen(hass)
+    spotify(hass, devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    async_mock_service(hass, "media_player", "select_source")
+    asked = []
+
+    async def update(call):
+        asked.append(call)
+        if len(asked) == 2:
+            spotify(hass, source="Kitchen")
+
+    hass.services.async_register("homeassistant", "update_entity", update)
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert len(asked) == 2
+
+
+async def test_move_spotify_never_confirms(hass, calls):
+    kitchen(hass)
+    spotify(hass, devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    async_mock_service(hass, "media_player", "select_source")
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Kitchen hasn't answered yet"]
+
+
+async def test_choosing_a_speaker_asks_spotify_where_it_is(hass, calls):
+    spotify(hass)
+    await hass.async_block_till_done()
+    calls["update"].clear()
+    await knob(hass, "select_target", index=1)
+    assert [c.data["entity_id"] for c in calls["update"]] == [["media_player.spotify"]]

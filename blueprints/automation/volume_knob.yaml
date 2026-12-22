@@ -283,6 +283,45 @@ actions:
            and (state_attr(playback, 'supported_features') | int(0))
                | bitwise_and(4) > 0
            else volume_players }}
+      # Speakers that still say "playing" although the music has left them:
+      # an Echo can go on claiming a song long after Spotify moved on. When
+      # Spotify is on another speaker of yours, these aren't really playing:
+      # a speaker with Spotify's own song, and one whose song from Spotify
+      # hasn't changed since Spotify started there, or for 7 minutes. (With
+      # someone else's Spotify on it, its next song shows it is playing.)
+      stale: &stale >-
+        {% set ns = namespace(out=[], at='') %}
+        {% set dev = state_attr(playback, 'source') %}
+        {% if source == 'follow' and dev is string
+              and states(playback) in ['playing', 'paused'] %}
+          {% for t in targets %}
+            {% if dev | lower in [(state_attr(t, 'friendly_name') or t) | lower, spotify_ids.get(t)] %}
+              {% set ns.at = t %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {% if ns.at %}
+          {% set m = state_attr(ns.at, 'speaker_group_members') %}
+          {% set there = [ns.at] + (m if m is list else []) %}
+          {% set began = states[ns.at].last_changed %}
+          {% for t in targets if t not in there %}
+            {% set tm = state_attr(t, 'speaker_group_members') %}
+            {% if not (tm is list and tm | count > 0) %}
+              {% set o = overrides.get(t, t) if overrides is mapping else t %}
+              {% for e in [t, o] | unique %}
+                {% if e != playback and e not in there and is_state(e, 'playing') %}
+                  {% set same = state_attr(e, 'media_title')
+                                and state_attr(e, 'media_title') == state_attr(playback, 'media_title') %}
+                  {% set old = 'scdn.co' in (state_attr(e, 'entity_picture') or '') | string
+                               and ((states[e].last_updated - began).total_seconds() < 30
+                                    or (now() - states[e].last_updated).total_seconds() > 420) %}
+                  {% if same or old %}{% set ns.out = ns.out + [e] %}{% endif %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.out }}
       sp: "{{ target }}"
       # The player whose song is shown and controlled, for speaker sp.
       player: &now_playing >-
@@ -302,7 +341,7 @@ actions:
             {% set ns.paused = ns.paused + [e] %}
           {% endif %}
         {% endfor %}
-        {% set on = ns.c | select('is_state', 'playing') | list %}
+        {% set on = ns.c | select('is_state', 'playing') | reject('in', stale) | list %}
         {#- Following a group: it plays only when the group itself plays or
             every member does, so music on one member (Living Room) isn't
             shown for a group it belongs to. Members that are unavailable
@@ -585,7 +624,7 @@ actions:
                 {% set other = volume_players + ([moving_from] if moving_from else []) %}
                 {{ is_state(playback, 'paused') and song is string and song != ''
                    and state_attr(playback, 'source_list') is not none
-                   and other | select('is_state', 'playing')
+                   and other | select('is_state', 'playing') | reject('in', stale)
                        | map('state_attr', 'media_title')
                        | reject('eq', song) | list | count == 0 }}
               move: >-
@@ -614,6 +653,22 @@ actions:
                       entity_id: "{{ playback }}"
                     data:
                       source: "{{ spotify_device }}"
+                  # Spotify's first answer can still name the old speaker, and
+                  # it is only read every 30 s: ask until it says the new one.
+                  - repeat:
+                      while:
+                        - condition: template
+                          value_template: >-
+                            {{ repeat.index <= 4
+                               and (state_attr(playback, 'source') or '') | lower
+                                   not in [dest_name | lower, spotify_ids.get(target)] }}
+                      sequence:
+                        - delay:
+                            milliseconds: 700
+                        - action: homeassistant.update_entity
+                          continue_on_error: true
+                          target:
+                            entity_id: "{{ playback }}"
               - conditions: "{{ move | trim == 'resume' }}"
                 sequence:
                   - if:
@@ -671,7 +726,9 @@ actions:
                     {% set there = (state_attr(playback, 'source') or '') | lower
                                    in [dest_name | lower, spotify_ids.get(target)] %}
                     {{ "Couldn't move to " ~ dest_name
-                       if move | trim == 'resume' and not there else message }}
+                       if move | trim == 'resume' and not there
+                       else dest_name ~ " hasn't answered yet"
+                       if move | trim == 'spotify' and not there else message }}
       - alias: "Favorites (knob 0.12+): send the list, or play one"
         conditions:
           - condition: template
@@ -1152,7 +1209,10 @@ actions:
                | map('state_attr', 'volume_level') | select('number')
                | list }}
           sp: "{{ shown }}"
+          stale: *stale
           player: *now_playing
+          # A song that is no longer there isn't shown.
+          gone: "{{ player in stale }}"
       - action: "esphome.{{ node }}_show_status"
         continue_on_error: true
         data:
@@ -1170,9 +1230,9 @@ actions:
           volume: >-
             {{ ((levels | sum / levels | count) * 100) | round | int
                if levels | count > 0 else -1 }}
-          playing: "{{ is_state(player, 'playing') }}"
-          title: "{{ state_attr(player, 'media_title') or '' }}"
-          artist: "{{ state_attr(player, 'media_artist') or '' }}"
+          playing: "{{ is_state(player, 'playing') and not gone }}"
+          title: "{{ '' if gone else state_attr(player, 'media_title') or '' }}"
+          artist: "{{ '' if gone else state_attr(player, 'media_artist') or '' }}"
           art_path: >-
             {#- Some players (Alexa, WiiM) give a remote HTTPS link the knob
                 can't load, and Home Assistant's copy of it can be slow. When
@@ -1185,4 +1245,18 @@ actions:
                           or state_attr(player, 'entity_picture_local')
                           or state_attr(player, 'entity_picture') or '' -%}
             {%- set base = (art_base or '') | trim | regex_replace('/+$', '') -%}
-            {{ base ~ pic if base and pic.startswith('/') else pic }}
+            {{ '' if gone else base ~ pic if base and pic.startswith('/') else pic }}
+      # Another speaker, or a knob that just connected: ask Spotify where it
+      # is now, after the screen has been answered. A change sends the status
+      # again.
+      - if:
+          - condition: template
+            value_template: >-
+              {{ trigger.id == 'knob' and knob_action in ['select_target', 'next_target',
+                 'previous_target', 'long_press', 'refresh']
+                 and state_attr(playback, 'source_list') is not none }}
+        then:
+            - action: homeassistant.update_entity
+              continue_on_error: true
+              target:
+                entity_id: "{{ playback }}"

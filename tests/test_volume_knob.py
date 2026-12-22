@@ -1514,3 +1514,35 @@ async def test_group_with_a_left_over_song_is_not_playing(hass, calls):
     hass.states.async_set(GROUP, "idle", {**alexa.attributes, "speaker_group_members": MEMBERS})
     data = await shown_on(hass, calls, GROUP)
     assert (data["playing"], data["title"]) == (False, "")
+
+
+LONG = "I'll Be Home For Christmas (If Only In My Dreams) - Remastered 1999"
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+@pytest.mark.parametrize(("speaker_title", "duration"), [
+    (LONG[:63], 180),  # as a WiiM sends it
+    (LONG, 180),
+    ("Another song altogether, with a title that is just as long", 0),
+    ("I'll Be Home", 0),  # too short to have been cut off
+])
+async def test_song_with_a_cut_off_title(hass, calls, speaker_title, duration):
+    """The speaker's own position is old; Spotify's counts if it's the same song."""
+    song(hass, "media_player.kitchen", media_title=speaker_title, ago=1500, friendly_name="Kitchen")
+    song(hass, media_title=LONG, source="Kitchen", entity_picture="/spotify.jpg")
+    data = await shown_on(hass, calls, "media_player.kitchen")
+    assert (data["art_path"] == "/spotify.jpg") == (duration > 0)
+    await knob(hass, "progress")
+    data = calls["progress"][-1].data
+    assert (data["title"], data["duration"]) == (speaker_title.strip(), duration)
+
+
+async def test_move_paused_with_a_cut_off_title(hass, calls):
+    """The old speaker says "playing" a moment longer, with a shorter title."""
+    kitchen(hass)
+    hass.states.async_set("media_player.office", "playing", {"media_title": LONG[:63]})
+    spotify(hass, state="paused", devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    old = hass.states.get("media_player.spotify")
+    hass.states.async_set("media_player.spotify", "paused", {**old.attributes, "media_title": LONG})
+    await move_to(hass, calls, "media_player.kitchen")
+    assert calls["select_source"]

@@ -289,6 +289,8 @@ actions:
       # a speaker with Spotify's own song, and one whose song from Spotify
       # hasn't changed since Spotify started there, or for 7 minutes. (With
       # someone else's Spotify on it, its next song shows it is playing.)
+      # Titles: a WiiM cuts them off at 63 characters, so here and below a
+      # long one that is the start of the other is the same song.
       stale: &stale >-
         {% set ns = namespace(out=[], at='') %}
         {% set dev = state_attr(playback, 'source') %}
@@ -310,8 +312,10 @@ actions:
               {% set o = overrides.get(t, t) if overrides is mapping else t %}
               {% for e in [t, o] | unique %}
                 {% if e != playback and e not in there and is_state(e, 'playing') %}
-                  {% set same = state_attr(e, 'media_title')
-                                and state_attr(e, 'media_title') == state_attr(playback, 'media_title') %}
+                  {% set a = (state_attr(e, 'media_title') or '') | string %}
+                  {% set b = (state_attr(playback, 'media_title') or '') | string %}
+                  {% set same = a != '' and (a == b or ([a | length, b | length] | min >= 40
+                               and (a.startswith(b | trim) or b.startswith(a | trim)))) %}
                   {% set old = 'scdn.co' in (state_attr(e, 'entity_picture') or '') | string
                                and ((states[e].last_updated - began).total_seconds() < 30
                                     or (now() - states[e].last_updated).total_seconds() > 420) %}
@@ -623,11 +627,17 @@ actions:
               spotify_paused: >-
                 {% set song = state_attr(playback, 'media_title') %}
                 {% set other = volume_players + ([moving_from] if moving_from else []) %}
+                {% set a = song | string %}
+                {% set ns = namespace(more=false) %}
+                {% for e in other | select('is_state', 'playing') | reject('in', stale) %}
+                  {% set b = (state_attr(e, 'media_title') or '') | string %}
+                  {% if not (a == b or ([a | length, b | length] | min >= 40
+                               and (a.startswith(b | trim) or b.startswith(a | trim)))) %}
+                    {% set ns.more = true %}
+                  {% endif %}
+                {% endfor %}
                 {{ is_state(playback, 'paused') and song is string and song != ''
-                   and state_attr(playback, 'source_list') is not none
-                   and other | select('is_state', 'playing') | reject('in', stale)
-                       | map('state_attr', 'media_title')
-                       | reject('eq', song) | list | count == 0 }}
+                   and state_attr(playback, 'source_list') is not none and not ns.more }}
               move: >-
                 {% if spotify_on and spotify_here %}already
                 {% elif spotify_on and spotify_device %}spotify
@@ -955,6 +965,8 @@ actions:
               seek_player: >-
                 {% set ns = namespace(can='', any='') %}
                 {% for e in [playback, player] | unique %}
+                  {% set a = (state_attr(e, 'media_title') or '') | string %}
+                  {% set b = (state_attr(player, 'media_title') or '') | string %}
                   {#- Some players stop reporting it: a position that would
                       be well past the end of the song is out of date. -#}
                   {% set at = as_timestamp(state_attr(e, 'media_position_updated_at'), 0) %}
@@ -964,7 +976,8 @@ actions:
                         and end <= state_attr(e, 'media_duration') | float(0) + 10
                         and state_attr(e, 'media_duration') | float(0) > 0
                         and state_attr(e, 'media_position') is number
-                        and state_attr(e, 'media_title') == state_attr(player, 'media_title') %}
+                        and (a == b or ([a | length, b | length] | min >= 40
+                                     and (a.startswith(b | trim) or b.startswith(a | trim)))) %}
                     {% if not ns.any %}{% set ns.any = e %}{% endif %}
                     {% if not ns.can and state_attr(e, 'supported_features') | int(0)
                                          | bitwise_and(2) > 0 %}
@@ -1239,9 +1252,11 @@ actions:
                 can't load, and Home Assistant's copy of it can be slow. When
                 the playback player plays the same song, use its picture
                 (Spotify's loads fast); otherwise Home Assistant's local copy. -#}
-            {%- set same = player != playback and is_state(playback, 'playing')
-                  and state_attr(playback, 'media_title')
-                  and state_attr(playback, 'media_title') == state_attr(player, 'media_title') -%}
+            {%- set a = (state_attr(player, 'media_title') or '') | string -%}
+            {%- set b = (state_attr(playback, 'media_title') or '') | string -%}
+            {%- set same = player != playback and is_state(playback, 'playing') and a != ''
+                  and (a == b or ([a | length, b | length] | min >= 40
+                               and (a.startswith(b | trim) or b.startswith(a | trim)))) -%}
             {%- set pic = (state_attr(playback, 'entity_picture') if same else none)
                           or state_attr(player, 'entity_picture_local')
                           or state_attr(player, 'entity_picture') or '' -%}

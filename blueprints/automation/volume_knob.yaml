@@ -383,7 +383,19 @@ actions:
         {% set names = ([sp] if group else ns.c) | map('state_attr', 'friendly_name')
                        | select('string') | map('lower') | list %}
         {% set on_sp = dev is not string or dev | lower in names + [spotify_ids.get(sp)] %}
+        {#- An Alexa group can say it plays before it knows the song: no title
+            or picture. Until it does, use the playback player if that names
+            this speaker as its device, or a member that knows the song. -#}
+        {% set known = namespace(e=[]) %}
+        {% for e in on if state_attr(e, 'media_title') %}
+          {% set known.e = known.e + [e] %}
+        {% endfor %}
+        {% set bare = source == 'follow' and on | count > 0
+                      and not state_attr(on[0], 'media_title') %}
         {% if source not in ['follow', 'auto'] %}{{ playback }}
+        {% elif bare and is_state(playback, 'playing') and dev is string
+              and on_sp and state_attr(playback, 'media_title') %}{{ playback }}
+        {% elif bare and known.e %}{{ known.e[0] }}
         {% elif on %}{{ on[0] }}
         {% elif source == 'follow' and is_state(playback, 'playing')
               and on_sp %}{{ playback }}

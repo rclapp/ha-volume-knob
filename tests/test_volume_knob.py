@@ -623,6 +623,44 @@ async def test_art_from_spotify_when_speaker_plays_the_same_song(hass, calls):
 
 
 @pytest.mark.parametrize("calls", ["follow"], indirect=True)
+@pytest.mark.parametrize(
+    ("source", "title", "art"),
+    [
+        # Spotify plays on this group: its song and picture.
+        ("Downstairs", "Song", "/api/media_player_proxy/media_player.spotify?token=x"),
+        # Spotify is somewhere else: not its song.
+        ("Bedroom", "", ""),
+        # A player that doesn't say where it plays: nothing to go by.
+        (None, "", ""),
+    ],
+)
+async def test_group_without_song_details_shows_spotifys(hass, calls, source, title, art):
+    """An Alexa group can say it plays without a title or picture yet."""
+    attrs = {
+        "media_title": "Song",
+        "media_artist": "Artist",
+        "entity_picture": "/api/media_player_proxy/media_player.spotify?token=x",
+    }
+    if source:
+        attrs["source"] = source
+    hass.states.async_set("media_player.spotify", "playing", attrs)
+    hass.states.async_set(
+        "media_player.office",
+        "playing",
+        {
+            "friendly_name": "Downstairs",
+            "volume_level": 0.5,
+            "speaker_group_members": ["media_player.alexa_wiim"],
+        },
+    )
+    hass.states.async_set(HELPER, "media_player.office")
+    await hass.async_block_till_done()
+    await knob(hass, "refresh")
+    data = calls["status"][-1].data
+    assert (data["playing"], data["title"], data["art_path"]) == (True, title, art)
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
 async def test_art_local_copy_when_songs_differ(hass, calls):
     hass.states.async_set(
         "media_player.kitchen",

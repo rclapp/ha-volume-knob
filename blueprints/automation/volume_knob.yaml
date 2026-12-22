@@ -446,7 +446,16 @@ actions:
           - condition: template
             value_template: "{{ knob_action in ['press', 'play_pause'] }}"
         sequence:
-          - action: media_player.media_play_pause
+          # Knob 0.13+ says which it wants, so a second tap while a slow
+          # speaker (an Echo) is still starting can't pause it again. Toggle
+          # for older knobs, and players without separate play and pause.
+          - variables:
+              want: >-
+                {% set w = trigger.event.data.want | default('') %}
+                {% set f = state_attr(player, 'supported_features') | int(0) %}
+                {{ w if (w == 'play' and f | bitwise_and(16384) > 0)
+                     or (w == 'pause' and f | bitwise_and(1) > 0) else 'play_pause' }}
+          - action: "media_player.media_{{ want }}"
             continue_on_error: true
             target:
               entity_id: "{{ player }}"

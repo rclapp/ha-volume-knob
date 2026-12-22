@@ -80,7 +80,7 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `action` | Other data | Sent when | The blueprint |
 | --- | --- | --- | --- |
 | `rotate` | `steps`: clicks, negative to turn down | The dial turns (added up, at most every 200 ms) | Steps every speaker's volume |
-| `press` | | Tap on the album art | Play or pause |
+| `press` | `want` (0.13+): `play`, `pause` or empty | Tap on the album art | Play or pause, as `want` says; empty or missing toggles |
 | `next_track` / `previous_track` | | Tap on the right / left edge | Skip |
 | `move_here` | | Hold 0.6 s (with a click), from 0.12 | Moves the music to the selected speaker, then answers with `show_message` |
 | `long_press` | | Hold, before 0.12 | Next speaker or group |

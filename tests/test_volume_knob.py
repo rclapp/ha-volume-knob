@@ -85,6 +85,8 @@ async def calls(hass, request):
         name: async_mock_service(hass, domain, service)
         for name, (domain, service) in {
             "play_pause": ("media_player", "media_play_pause"),
+            "play": ("media_player", "media_play"),
+            "pause": ("media_player", "media_pause"),
             "next": ("media_player", "media_next_track"),
             "previous": ("media_player", "media_previous_track"),
             "status": ("esphome", "volume_knob_show_status"),
@@ -234,6 +236,26 @@ async def test_other_device_is_ignored(hass, calls):
 async def test_press(hass, calls):
     await knob(hass, "press")
     assert calls["play_pause"][0].data["entity_id"] == ["media_player.spotify"]
+
+
+@pytest.mark.parametrize(
+    ("want", "features", "called"),
+    [
+        ("play", 16384 | 1, "play"),
+        ("pause", 16384 | 1, "pause"),
+        ("play", 0, "play_pause"),  # no separate play: toggle
+        ("pause", 16384, "play_pause"),
+        ("", 16384 | 1, "play_pause"),
+        ("volume_mute", 16384 | 1, "play_pause"),
+    ],
+)
+async def test_press_says_play_or_pause(hass, calls, want, features, called):
+    hass.states.async_set("media_player.spotify", "playing", {"supported_features": features})
+    await hass.async_block_till_done()
+    await knob(hass, "press", want=want)
+    for name in ["play", "pause", "play_pause"]:
+        got = [c.data["entity_id"] for c in calls[name]]
+        assert got == ([["media_player.spotify"]] if name == called else []), name
 
 
 async def test_double_press_is_unused(hass, calls):

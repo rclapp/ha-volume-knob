@@ -1546,3 +1546,45 @@ async def test_move_paused_with_a_cut_off_title(hass, calls):
     hass.states.async_set("media_player.spotify", "paused", {**old.attributes, "media_title": LONG})
     await move_to(hass, calls, "media_player.kitchen")
     assert calls["select_source"]
+
+
+async def test_move_is_tried_again_when_spotify_refuses(hass, calls):
+    """An Echo that sleeps: "Resource not found", and a moment later it works."""
+    kitchen(hass)
+    spotify(hass, devices=[*SPOTIFY_DEVICES, "Kitchen"])
+    tries = []
+
+    async def select(call):
+        tries.append(call.data["source"])
+        if len(tries) == 1:
+            raise HomeAssistantError("Resource not found: v1/me/player")
+        spotify(hass, source="Kitchen")
+
+    hass.services.async_register("media_player", "select_source", select)
+    assert await move_to(hass, calls, "media_player.kitchen") == ["Moved to Kitchen"]
+    assert tries == ["Kitchen", "Kitchen"]
+
+
+@pytest.mark.parametrize(("source", "state", "asks"), [
+    ("Kitchen", "paused", 1),  # paused from a phone
+    ("Kitchen", "idle", 1),  # the music has moved on
+    ("Living Room", "paused", 0),  # not Spotify's speaker
+])
+async def test_speaker_that_stops_asks_spotify_at_once(hass, calls, source, state, asks):
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, source=source)
+    await hass.async_block_till_done()
+    calls["update"].clear()
+    echo(hass, "media_player.kitchen", "Song", state)
+    await hass.async_block_till_done()
+    assert len(calls["update"]) == asks
+
+
+async def test_volume_change_on_spotifys_speaker_asks_nothing(hass, calls):
+    echo(hass, "media_player.kitchen", "Song")
+    spotify(hass, source="Kitchen")
+    await hass.async_block_till_done()
+    calls["update"].clear()
+    echo(hass, "media_player.kitchen", "Song", volume_level=0.6)
+    await hass.async_block_till_done()
+    assert not calls["update"]

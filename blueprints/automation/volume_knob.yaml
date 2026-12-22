@@ -666,11 +666,14 @@ actions:
                       source: "{{ spotify_device }}"
                   # Spotify's first answer can still name the old speaker, and
                   # it is only read every 30 s: ask until it says the new one.
-                  - repeat:
+                  # It can also refuse a speaker that sleeps ("Resource not
+                  # found") and take it a moment later: then move it again.
+                  - &spotify_arrives
+                    repeat:
                       while:
                         - condition: template
                           value_template: >-
-                            {{ repeat.index <= 4
+                            {{ repeat.index <= 5
                                and (state_attr(playback, 'source') or '') | lower
                                    not in [dest_name | lower, spotify_ids.get(target)] }}
                       sequence:
@@ -680,6 +683,19 @@ actions:
                           continue_on_error: true
                           target:
                             entity_id: "{{ playback }}"
+                        - if:
+                            - condition: template
+                              value_template: >-
+                                {{ repeat.index in [2, 4]
+                                   and (state_attr(playback, 'source') or '') | lower
+                                       not in [dest_name | lower, spotify_ids.get(target)] }}
+                          then:
+                            - action: media_player.select_source
+                              continue_on_error: true
+                              target:
+                                entity_id: "{{ playback }}"
+                              data:
+                                source: "{{ spotify_device }}"
               - conditions: "{{ move | trim == 'resume' }}"
                 sequence:
                   - if:
@@ -694,20 +710,7 @@ actions:
                           source: "{{ spotify_device }}"
                       # Only start once Spotify is really there, or the old
                       # speaker would play.
-                      - repeat:
-                          while:
-                            - condition: template
-                              value_template: >-
-                                {{ repeat.index <= 4
-                                   and (state_attr(playback, 'source') or '') | lower
-                                       not in [dest_name | lower, spotify_ids.get(target)] }}
-                          sequence:
-                            - delay:
-                                milliseconds: 700
-                            - action: homeassistant.update_entity
-                              continue_on_error: true
-                              target:
-                                entity_id: "{{ playback }}"
+                      - *spotify_arrives
                   - if:
                       - condition: template
                         value_template: >-
@@ -1263,14 +1266,22 @@ actions:
             {%- set base = (art_base or '') | trim | regex_replace('/+$', '') -%}
             {{ '' if gone else base ~ pic if base and pic.startswith('/') else pic }}
       # Another speaker, or a knob that just connected: ask Spotify where it
-      # is now, after the screen has been answered. A change sends the status
+      # is now, after the screen has been answered. The same when the speaker
+      # Spotify is on starts or stops and Spotify hasn't said so yet (a pause
+      # from a phone): it is only read every 30 s. A change sends the status
       # again.
       - if:
           - condition: template
             value_template: >-
-              {{ trigger.id == 'knob' and knob_action in ['select_target', 'next_target',
-                 'previous_target', 'long_press', 'refresh']
-                 and state_attr(playback, 'source_list') is not none }}
+              {% set e = trigger.entity_id | default('') %}
+              {{ state_attr(playback, 'source_list') is not none
+                 and ((trigger.id == 'knob' and knob_action in ['select_target',
+                       'next_target', 'previous_target', 'long_press', 'refresh'])
+                      or (trigger.id == 'refresh' and e in targets and e != playback
+                          and (states(e) == 'playing') != (states(playback) == 'playing')
+                          and (state_attr(playback, 'source') or '') | lower
+                              in [(state_attr(e, 'friendly_name') or e) | lower,
+                                  spotify_ids.get(e)])) }}
         then:
             - action: homeassistant.update_entity
               continue_on_error: true

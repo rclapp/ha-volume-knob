@@ -345,7 +345,8 @@ actions:
         {#- Following a group: it plays only when the group itself plays or
             every member does, so music on one member (Living Room) isn't
             shown for a group it belongs to. Members that are unavailable
-            don't count. -#}
+            don't count. A paused song shows only when no member plays: it
+            can be a leftover on one of them. -#}
         {% set gm = state_attr(sp, 'speaker_group_members') %}
         {% set group = source == 'follow' and gm is list and gm | count > 0 %}
         {% if group %}
@@ -356,10 +357,10 @@ actions:
                           | list %}
             {% if live %}
               {% set g.n = g.n + 1 %}
+              {% set live = live | reject('in', stale) | list %}
               {% if live | select('is_state', 'playing') | list %}
                 {% set g.on = g.on + 1 %}
-              {% endif %}
-              {% if live | select('is_state', ['playing', 'paused']) | list %}
+              {% elif live | select('is_state', 'paused') | list %}
                 {% set g.held = g.held + 1 %}
               {% endif %}
             {% endif %}

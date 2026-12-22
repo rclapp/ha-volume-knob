@@ -1483,3 +1483,34 @@ async def test_choosing_a_speaker_asks_spotify_where_it_is(hass, calls):
     calls["update"].clear()
     await knob(hass, "select_target", index=1)
     assert [c.data["entity_id"] for c in calls["update"]] == [["media_player.spotify"]]
+
+
+MEMBERS = ["media_player.kitchen", "media_player.office"]
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+@pytest.mark.parametrize(("kitchen_state", "office_state", "title"), [
+    ("playing", "paused", ""),  # music on one, a leftover on the other
+    ("paused", "paused", "Old song"),
+    ("playing", "playing", "Old song"),
+    ("paused", "idle", ""),
+])
+async def test_group_song_needs_all_members_alike(hass, calls, kitchen_state, office_state, title):
+    echo(hass, "media_player.kitchen", "Old song", kitchen_state)
+    echo(hass, "media_player.office", "Old song", office_state)
+    spotify(hass, source="Somewhere else")
+    alexa = hass.states.get(GROUP)
+    hass.states.async_set(GROUP, "idle", {**alexa.attributes, "speaker_group_members": MEMBERS})
+    assert (await shown_on(hass, calls, GROUP))["title"] == title
+
+
+@pytest.mark.parametrize("calls", ["follow"], indirect=True)
+async def test_group_with_a_left_over_song_is_not_playing(hass, calls):
+    """Spotify plays on one member only; the other still claims its song."""
+    echo(hass, "media_player.kitchen", "Song")
+    echo(hass, "media_player.office", "Song")
+    spotify(hass, source="Kitchen")
+    alexa = hass.states.get(GROUP)
+    hass.states.async_set(GROUP, "idle", {**alexa.attributes, "speaker_group_members": MEMBERS})
+    data = await shown_on(hass, calls, GROUP)
+    assert (data["playing"], data["title"]) == (False, "")

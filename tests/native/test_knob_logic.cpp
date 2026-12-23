@@ -709,6 +709,18 @@ static void test_wake_show() {
   w.step(2700, false, false);
   CHECK_EQ((int) (w.head - h < 30), 1);
 
+  // Half the pictures while Home Assistant connects, all of them otherwise.
+  w.begin(600);
+  w.step(800, false, false);
+  CHECK_EQ((int) w.skip(833, false, false), 0);
+  CHECK_EQ((int) w.skip(833, true, false), 1);
+  CHECK_EQ((int) w.skip(866, true, false), 0);
+  CHECK_EQ((int) w.skip(833, true, true), 0);
+  w.step(833, true, true);
+  CHECK_EQ((int) w.skip(866, true, true), 0);
+  w.on = false;
+  CHECK_EQ((int) w.skip(834, true, false), 0);
+
   // Turns are kept, up to 5 clicks.
   w.turn(3);
   w.turn(9);

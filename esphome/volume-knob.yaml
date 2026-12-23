@@ -61,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.7"
+    version: "1.1.0-beta.8"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -2510,6 +2510,7 @@ interval:
           if (!show.on) return;
           uint32_t now = millis();
           bool wifi_on = wifi::global_wifi_component->is_connected();
+          if (show.skip(now, wifi_on, id(wake_ha_ms) != 0)) return;
           bool leave = id(screen_off) || id(ui_mode) != 0 || id(wifi_setup_waiting);
           if (!leave && knob_wake::tick(id(wake_box), now, id(wake_ha_ms) != 0, id(status_fresh))) {
             const char *say = show.message(now, wifi_on);

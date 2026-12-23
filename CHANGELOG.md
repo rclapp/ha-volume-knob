@@ -4,6 +4,11 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.8
+
+- **The wake-up screen draws less** while Home Assistant connects, so it
+  doesn't hold the connection up.
+
 ## 1.1.0-beta.7
 
 - **A wake-up screen.** The main screen used to come up before it could do

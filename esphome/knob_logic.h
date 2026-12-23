@@ -441,6 +441,11 @@ struct WakeShow {
     if (steps > 5) steps = 5;
     if (steps < -5) steps = -5;
   }
+  // Half the pictures between Wi-Fi and Home Assistant: drawing takes time
+  // that connecting needs.
+  bool skip(uint32_t now, bool wifi, bool ha) const {
+    return on && closing_ms == 0 && wifi && !ha && now - last_ms < 60;
+  }
   float span() const { return tail + (360 - tail) * ease(close); }
   // now: since the knob started. False when it is over.
   bool step(uint32_t now, bool ha, bool ready) {

@@ -609,6 +609,19 @@ static void test_covers() {
 static void test_roam_watch() {
   RoamWatch r;
   uint32_t ms = 0;
+  // A start on the access point used last: one look if it's weak.
+  auto starts = [&](float rssi, int n, int busy) {
+    RoamWatch s;
+    int looks = 0;
+    for (int i = 0; i < n; i++) looks += s.update(rssi, i < busy, ms += 5000);
+    return looks;
+  };
+  CHECK_EQ(starts(-85, 1, 0), 0);    // one reading can be off
+  CHECK_EQ(starts(-85, 2, 0), 1);
+  CHECK_EQ(starts(-85, 500, 0), 1);  // a weak spot: only once
+  CHECK_EQ(starts(-85, 20, 20), 0);  // not while it is being used
+  CHECK_EQ(starts(-85, 21, 20), 1);  // but right after
+  CHECK_EQ(starts(-60, 500, 0), 0);
   auto run = [&](float rssi, int n, bool busy = false) {
     int looks = 0;
     for (int i = 0; i < n; i++) looks += r.update(rssi, busy, ms += 5000);

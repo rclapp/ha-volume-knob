@@ -322,19 +322,26 @@ inline int empty_wake_action(int usb, float v) {
 // that is lost (ESPHome looks for a closer one only three times, 5 minutes
 // apart). This says when to look: the signal is weak, and clearly weaker than
 // where it last settled. A knob that stays in a weak spot looks only once.
+//
+// A start goes straight to the access point used last (fast_connect), which
+// may be the wrong one by now. So a start on a weak signal gets one look too.
 struct RoamWatch {
   static constexpr float WEAK = -72, DROP = 8;       // dBm, dB
   static constexpr uint32_t REST_MS = 30000;         // between two looks
   float now = NAN, best = NAN;
   uint32_t looked = 0;
   bool did = false;
+  int start = 0;  // readings since the start; 3: its look is settled
   void reset() { now = best = NAN; }
   // Every 5 s while connected. True: look for a closer access point.
   bool update(float rssi, bool busy, uint32_t ms) {
     if (std::isnan(rssi) || rssi >= 0 || rssi < -120) return false;
     now = std::isnan(now) ? rssi : now + (rssi - now) * 0.4f;
     if (std::isnan(best) || now > best) best = now;
-    if (busy || now > WEAK || best - now < DROP) return false;
+    if (start < 2) start++;
+    if (now > WEAK) start = 3;  // the remembered one is fine
+    if (busy || now > WEAK || (start != 2 && best - now < DROP)) return false;
+    start = 3;
     if (did && ms - looked < REST_MS) return false;
     did = true;
     looked = ms;

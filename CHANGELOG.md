@@ -4,9 +4,17 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.3
+
+- **Faster wake-up.** The knob goes straight to the Wi-Fi access point it
+  used last instead of searching first. If that one is gone, it searches as
+  before. If the signal is weak, it looks for a closer one.
+- The first start after this update is still a normal one. Compare **Wake
+  timing** from the second start on.
+
 ## 1.1.0-beta.2
 
-- Nothing new on the knob. This one tests updating over the air.
+- Nothing new on the knob. This one tested updating over the air.
 
 ## 1.1.0
 
@@ -19,6 +27,7 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
 ### Better
 
+- **Faster wake-up:** it remembers the Wi-Fi access point it used last.
 - **The knob stays awake while music plays,** so you can skip a song right
   away. The screen still turns off. After 4 hours without a touch, or with
   the battery under 20%, it sleeps anyway.

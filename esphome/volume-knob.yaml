@@ -61,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.2"
+    version: "1.1.0-beta.3"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -435,6 +435,11 @@ wifi:
   # -80 dBm), and a radio that never sleeps keeps a weak link steadier.
   # The "Power saver" setting on the knob turns light power saving on.
   power_save_mode: none
+  # Start with the access point used last, without searching every channel
+  # first: that search was about half the wait after a wake. If it doesn't
+  # answer, ESPHome searches as before. If it's weak, RoamWatch
+  # (knob_logic.h) looks for a closer one.
+  fast_connect: true
   # No setup hotspot: ESPHome's hotspot page includes a firmware upload,
   # which anyone nearby could use while the hotspot is up. Wi-Fi is set
   # over USB (Improv serial: the site's Install button or ESPHome Web), or

@@ -401,6 +401,14 @@ inline const char *wifi_reason(int reason) {
   }
 }
 
+// A wake reuses the address the router gave last (lease_cache). If Home
+// Assistant hasn't connected 8 s after Wi-Fi did, the address may be someone
+// else's by now: ask the router again, once per start. ha_ms, wifi_ms: when
+// each first connected, 0: not yet.
+inline bool address_suspect(bool remembered, bool asked, uint32_t wifi_ms, uint32_t ha_ms, uint32_t now) {
+  return remembered && !asked && wifi_ms != 0 && ha_ms == 0 && now - wifi_ms >= 8000;
+}
+
 // ---- "Go to sleep" from Home Assistant ----------------------------------------
 
 // Why the knob can't sleep now, or nullptr: it can. usb: 1 on, 0 off, -1

@@ -17,6 +17,23 @@ inline void knob_apply_wifi_saver(bool saver) {
   esp_wifi_set_ps(saver ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
 }
 
+// The address was remembered, not just given by the router (lease_cache).
+inline bool knob_address_remembered() {
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  esp_netif_dhcp_status_t status;
+  return sta != nullptr && esp_netif_dhcpc_get_status(sta, &status) == ESP_OK &&
+         status == ESP_NETIF_DHCP_STOPPED;
+}
+// Connect again and ask the router for an address, which is then the one
+// remembered. The old one is too old for the rest of this start.
+inline void knob_address_renew() {
+#ifdef USE_WIFI_LEASE_CACHE
+  ESP_LOGW("knob", "No Home Assistant on the remembered address: asking for a new one");
+  esphome::wifi::global_wifi_component->set_lease_cache_max_age(1);
+  esp_wifi_disconnect();
+#endif
+}
+
 // Written by the system's event task, read by the main loop.
 static std::mutex knob_wifi_lock;
 static knob::WifiLog knob_wifi_log;
@@ -29,7 +46,7 @@ inline void knob_wifi_event(void *, esp_event_base_t base, int32_t id, void *dat
   std::lock_guard<std::mutex> guard(knob_wifi_lock);
   if (base == IP_EVENT) {
     if (id != IP_EVENT_STA_GOT_IP || knob_wifi_up) return;
-    knob_wifi_log.add(now, "address");
+    knob_wifi_log.add(now, knob_address_remembered() ? "address remembered" : "address");
     knob_wifi_up = knob_wifi_ready = true;
   } else if (id == WIFI_EVENT_SCAN_DONE) {
     // While connected this is only a look for a closer access point.

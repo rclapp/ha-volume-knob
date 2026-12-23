@@ -61,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.5"
+    version: "1.1.0-beta.6"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -458,6 +458,10 @@ wifi:
   # answer, ESPHome searches as before. If it's weak, RoamWatch
   # (knob_logic.h) looks for a closer one.
   fast_connect: true
+  # And with the address the router gave last, for the first half of the time
+  # the router keeps it: asking took over 2 s. If Home Assistant doesn't
+  # answer on it, the knob asks after all (address_suspect in knob_logic.h).
+  lease_cache: true
   # No setup hotspot: ESPHome's hotspot page includes a firmware upload,
   # which anyone nearby could use while the hotspot is up. Wi-Fi is set
   # over USB (Improv serial: the site's Install button or ESPHome Web), or
@@ -2614,6 +2618,12 @@ interval:
               ESP_LOGI("knob", "Signal down to %.0f dBm: looking for closer Wi-Fi", roam.now);
               wifi::global_wifi_component->force_roam_check();
             }
+          }
+          static bool address_asked = false;
+          if (knob::address_suspect(knob_address_remembered(), address_asked, id(wake_wifi_ms),
+                                    id(wake_ha_ms), millis())) {
+            address_asked = true;
+            knob_address_renew();
           }
           // A hold that Home Assistant never answered: most likely its
           // blueprint is older than this knob. (It can take 7 s: Spotify

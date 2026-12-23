@@ -664,6 +664,15 @@ static void test_wifi_log() {
   CHECK_EQ(std::string(wifi_reason(999)), std::string("other"));
 }
 
+static void test_address_suspect() {
+  CHECK_EQ((int) address_suspect(true, false, 1200, 0, 9200), 1);
+  CHECK_EQ((int) address_suspect(true, false, 1200, 0, 9100), 0);     // give it time
+  CHECK_EQ((int) address_suspect(true, false, 1200, 2400, 90000), 0);  // it answered
+  CHECK_EQ((int) address_suspect(true, true, 1200, 0, 90000), 0);     // once
+  CHECK_EQ((int) address_suspect(false, false, 1200, 0, 90000), 0);   // just given
+  CHECK_EQ((int) address_suspect(true, false, 0, 0, 90000), 0);       // no Wi-Fi yet
+}
+
 static void test_sleep_now() {
   CHECK_EQ((int) (sleep_now_blocked(0, false, false) == nullptr), 1);
   CHECK_EQ((int) (sleep_now_blocked(1, false, false) != nullptr), 1);
@@ -682,6 +691,7 @@ static void test_sleep_now() {
 
 int main() {
   test_wifi_log();
+  test_address_suspect();
   test_sleep_now();
   test_roam_watch();
   test_vibration_strength();

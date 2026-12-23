@@ -335,7 +335,7 @@ Known limits, roughly in order of how much you'd notice them:
   [Battery life](BATTERY.md) for the tests. The battery level is an estimate
   from the voltage.
 - **Waking from sleep takes a few seconds,** because the knob has to rejoin
-  Wi-Fi and Home Assistant.
+  Wi-Fi and Home Assistant. A light circles until it's ready.
 - **Echo volume is heard 1 to 2 s late:** Alexa Media Player sends it
   through Amazon. It's quicker when Spotify plays on the Echo. Without the
   Alexa Media Player changes above, the volume also shows about 5 s late

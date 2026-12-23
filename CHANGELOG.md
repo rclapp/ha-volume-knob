@@ -4,6 +4,16 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.7
+
+- **A wake-up screen.** The main screen used to come up before it could do
+  anything. Now a light circles while the knob connects. When Home Assistant
+  answers, the ring closes, the house grows with it, and your music is there.
+- If connecting takes over 4 seconds it says what it's waiting for. After 10
+  it shows the main screen anyway.
+- **Turn it awake:** clicks made while the knob is connecting now count, up
+  to 5 of them.
+
 ## 1.1.0-beta.6
 
 - **Faster wake-up, part 2.** After sleep the knob reuses the network address
@@ -38,6 +48,8 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
 ### New
 
+- **A wake-up screen** while the knob connects, instead of a main screen that
+  can't do anything yet. Turns made meanwhile count.
 - **Stable or beta updates.** Choose **Update channel** on the knob's device
   page in Home Assistant. Stable is the default. **Check for updates** and
   **Install channel version** are there too.

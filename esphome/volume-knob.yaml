@@ -61,10 +61,11 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.6"
+    version: "1.1.0-beta.7"
   includes:
     - knob_logic.h
     - knob_wifi.h
+    - knob_wake.h
     - knob_theme.h
     - knob_update.h
     - knob_net.h
@@ -88,6 +89,14 @@ esphome:
             knob_apply_wifi_saver(id(wifi_saver));
             knob_cpu_rest(false);
             knob_dial_setup();
+            // The wake-up screen (knob_wake.h) covers the main one until the
+            // knob is ready, unless it woke in the dark to check its battery.
+            if (knob_dark_start) {
+              lv_obj_add_flag(id(wake_box), LV_OBJ_FLAG_HIDDEN);
+            } else {
+              lv_obj_add_event_cb(id(wake_box), knob_wake::draw, LV_EVENT_DRAW_MAIN_END, nullptr);
+              knob_wake::show.begin(millis());
+            }
             // Once: firmware 1.0 saved its 15 min default. Move it to the new
             // one; any other choice stays.
             if (!id(sleep_idx_moved)) {
@@ -1393,6 +1402,7 @@ script:
           // The ring on both screens. It stays put while a swipe waits for
           // the new speaker's volume.
           if (v < 0 && id(swipe_index) >= 0) return;
+          lv_anim_delete(id(vol_arc), nullptr);  // settling after waking up
           lv_arc_set_value(id(vol_arc), v < 0 ? 0 : v);
           lv_arc_set_value(id(art_arc), v < 0 ? 0 : v);
   - id: show_volume
@@ -1630,6 +1640,7 @@ script:
       - lambda: |-
           int h = id(accent_hue);
           lv_color_t c = knob_accent(h);
+          knob_wake::color = c;
           lv_obj_set_style_arc_color(id(vol_arc), c, LV_PART_INDICATOR);
           lv_obj_set_style_text_color(id(volume_label), c, 0);
           lv_obj_set_style_arc_color(id(art_arc), c, LV_PART_INDICATOR);
@@ -2050,7 +2061,7 @@ script:
           }
           // What a tap on the main screen should feel like: the touch task
           // plays it as the finger lifts, without waiting for the screen.
-          bool main = id(ui_mode) == 0 && !id(screen_off) && !id(wifi_setup_waiting);
+          bool main = id(ui_mode) == 0 && !id(screen_off) && !id(wifi_setup_waiting) && !knob_wake::show.on;
           knob_finger::tap_play = main && knob::vibe_on(id(vibe_mask), knob::VIBE_PLAY)
                                      ? knob::vibe_code(knob::VIBE_PLAY, id(vibe_strength)) : 0;
           knob_finger::tap_skip = main && knob::vibe_on(id(vibe_mask), knob::VIBE_SKIP)
@@ -2068,11 +2079,11 @@ script:
           id(touch_start_ms) = at;
           id(touch_x0) = id(touch_x) = x;
           id(touch_y0) = id(touch_y) = y;
-          // On a dark screen, the clock or the big album art, a swipe
+          // On a dark screen, the wake-up screen, the clock or the big album art, a swipe
           // counts, but a tap only brings the main screen back, so it can't
           // start or stop music by accident.
-          id(touch_swallowed) = id(screen_off);
-          id(touch_on_clock) = id(screen_off) || id(ui_mode) == 3 || id(ui_mode) == 8;
+          id(touch_swallowed) = id(screen_off) || knob_wake::show.on;
+          id(touch_on_clock) = id(touch_swallowed) || id(ui_mode) == 3 || id(ui_mode) == 8;
           // The clock stays up until the finger lifts: a hold there opens the
           // sleep timer.
           id(clock_touch) = !id(screen_off) && id(ui_mode) == 3;
@@ -2327,6 +2338,11 @@ script:
             case 0:
             case 8:  // the big album art has its own volume ring
               if (millis() - id(card_chosen_ms) < knob::CARD_GUARD_MS) break;
+              if (knob_wake::show.on) {  // the volume isn't known yet
+                knob_wake::show.turn(step);
+                id(vibe_feel)->execute(knob::VIBE_DIAL);
+                break;
+              }
               // Just swiped: the new speaker's volume isn't known yet, so the
               // turn waits for it (show_status).
               if (id(swipe_index) < 0) {
@@ -2486,6 +2502,43 @@ interval:
                      (unsigned) knob_dial::last_gap.load(), (unsigned) knob_dial::last_width.load());
           if (id(ui_mode) == 9) n = cards;
           if (n != 0) id(dial_step)->execute(n);
+  # The wake-up screen, until Home Assistant has said what's playing.
+  - interval: 33ms
+    then:
+      - lambda: |-
+          auto &show = knob_wake::show;
+          if (!show.on) return;
+          uint32_t now = millis();
+          bool wifi_on = wifi::global_wifi_component->is_connected();
+          bool leave = id(screen_off) || id(ui_mode) != 0 || id(wifi_setup_waiting);
+          if (!leave && knob_wake::tick(id(wake_box), now, id(wake_ha_ms) != 0, id(status_fresh))) {
+            const char *say = show.message(now, wifi_on);
+            if (strcmp(lv_label_get_text(id(wake_label)), say) != 0) lv_label_set_text(id(wake_label), say);
+            return;
+          }
+          show.on = false;
+          lv_obj_add_flag(id(wake_box), LV_OBJ_FLAG_HIDDEN);
+          if (leave) return;
+          if (!show.connected) {
+            if (show.closing_ms == 0)
+              id(show_toast)->execute(wifi_on ? "Can't reach Home Assistant" : "No Wi-Fi");
+            return;
+          }
+          // The ring settles to the volume. Turned meanwhile: that counts now.
+          if (show.steps != 0) {
+            id(dial_step)->execute(show.steps);
+            return;
+          }
+          id(vibe_feel)->execute(knob::VIBE_DIAL);
+          if (id(volume_g) < 0 || id(swipe_index) >= 0) return;
+          lv_anim_t a;
+          lv_anim_init(&a);
+          lv_anim_set_var(&a, id(vol_arc));
+          lv_anim_set_values(&a, 100, id(volume_g));
+          lv_anim_set_duration(&a, 350);
+          lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+          lv_anim_set_exec_cb(&a, [](void *o, int32_t v) { lv_arc_set_value((lv_obj_t *) o, v); });
+          lv_anim_start(&a);
   # The playing wave, about 15 frames a second, only while it's on screen.
   - interval: 66ms
     then:
@@ -3234,6 +3287,27 @@ lvgl:
             pad_bottom: 5
             text: ""
             hidden: true
+        # The wake-up screen, over everything else (knob_wake.h).
+        - obj:
+            id: wake_box
+            align: CENTER
+            width: 360
+            height: 360
+            radius: 0
+            border_width: 0
+            pad_all: 0
+            bg_color: 0x000000
+            bg_opa: COVER
+            scrollable: false
+            clickable: false
+            widgets:
+              - label:
+                  id: wake_label
+                  align: CENTER
+                  y: 56
+                  text_color: 0xC9C9C9
+                  text_font: inter_16
+                  text: ""
 
     # The album art over the whole screen, with the song at the bottom.
     - id: art_page

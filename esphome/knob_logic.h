@@ -409,6 +409,78 @@ inline bool address_suspect(bool remembered, bool asked, uint32_t wifi_ms, uint3
   return remembered && !asked && wifi_ms != 0 && ha_ms == 0 && now - wifi_ms >= 8000;
 }
 
+// ---- The wake-up screen ----------------------------------------------------
+
+// Light circles the edge while the knob connects, around a small house. Once
+// Home Assistant is there the ring closes and the house grows with it, and it
+// is done when the ring is: that is when the speaker's status has come. It
+// never makes anyone wait: 10 s without Home Assistant and the main screen
+// comes up as it is. Drawn by knob_wake.h.
+struct WakeShow {
+  static constexpr uint32_t GIVE_UP_MS = 10000, SAY_MS = 4000, STATUS_MS = 1500;
+  static constexpr float NEARLY = 0.75f, HOUSE_FULL = 1.9f, TAIL = 125;
+  bool on = false;
+  bool connected = false;      // ended with the speaker's status shown
+  uint32_t start_ms = 0, last_ms = 0, closing_ms = 0;
+  float head = 0, tail = 0;    // degrees, clockwise from the top
+  float close = 0;             // 0..1: how far the ring has closed
+  float bright = 0;            // of the light, 0..1
+  float house = 0.22f, glow = 0;  // its size (1: 86 px) and brightness
+  float house0 = 0.22f, glow0 = 0;
+  int steps = 0;               // dial clicks made meanwhile
+
+  static float ease(float x) { return x >= 1 ? 1 : x <= 0 ? 0 : 1 - (1 - x) * (1 - x); }
+  void begin(uint32_t now) {
+    *this = WakeShow();
+    on = true;
+    start_ms = last_ms = now;
+  }
+  // Turns wait for the volume; not so many that it would jump.
+  void turn(int n) {
+    steps += n;
+    if (steps > 5) steps = 5;
+    if (steps < -5) steps = -5;
+  }
+  float span() const { return tail + (360 - tail) * ease(close); }
+  // now: since the knob started. False when it is over.
+  bool step(uint32_t now, bool ha, bool ready) {
+    if (!on) return false;
+    // A busy moment (joining Wi-Fi) must not make the light jump.
+    uint32_t dt = now - last_ms;
+    if (dt > 100) dt = 100;
+    last_ms = now;
+    if (closing_ms == 0 && ha) {
+      closing_ms = now != 0 ? now : 1;
+      house0 = house;
+      glow0 = glow;
+    }
+    if (closing_ms == 0) {
+      if (now >= GIVE_UP_MS) return on = false;
+      float t = (now - start_ms) / 1000.0f;
+      bright = ease(t / 0.35f);
+      head += dt * 0.24f;  // once around in 1.5 s
+      if (head >= 720) head -= 360;
+      tail = TAIL * ease(t / 0.6f);
+      house = 0.22f + 0.2f * ease(t / 4);
+      glow = bright * (0.35f + 0.25f * ease(t / 3));
+      return true;
+    }
+    float limit = ready || now - closing_ms >= STATUS_MS ? 1.0f : NEARLY;
+    close += dt / 400.0f;
+    if (close > limit) close = limit;
+    house = house0 + (HOUSE_FULL - house0) * ease(close);
+    glow = glow0 + (1 - glow0) * ease(close);
+    if (close < 1) return true;
+    connected = ready;
+    return on = false;
+  }
+  // What it's waiting for, once that takes long. "": nothing to say.
+  const char *message(uint32_t now, bool wifi) const {
+    if (!on || closing_ms != 0 || now < SAY_MS) return "";
+    return wifi ? "Waiting for Home Assistant" : "Looking for Wi-Fi";
+  }
+};
+
 // ---- "Go to sleep" from Home Assistant ----------------------------------------
 
 // Why the knob can't sleep now, or nullptr: it can. usb: 1 on, 0 off, -1

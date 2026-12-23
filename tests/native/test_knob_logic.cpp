@@ -664,6 +664,61 @@ static void test_wifi_log() {
   CHECK_EQ(std::string(wifi_reason(999)), std::string("other"));
 }
 
+static void test_wake_show() {
+  // A usual wake: Home Assistant at 1.3 s, the status at 1.9 s.
+  WakeShow w;
+  CHECK_EQ((int) w.step(0, true, true), 0);  // not begun
+  w.begin(600);
+  uint32_t t = 600;
+  float house = 0;
+  for (; t < 1300; t += 33) CHECK_EQ((int) w.step(t, false, false), 1);
+  CHECK_EQ((int) (w.head > 100 && w.head < 200), 1);
+  CHECK_EQ((int) (w.house < 0.42f), 1);
+  for (; t < 1900; t += 33) {
+    CHECK_EQ((int) w.step(t, true, false), 1);
+    CHECK_EQ((int) (w.house >= house && w.span() < 350), 1);  // grows, still open
+    house = w.house;
+  }
+  uint32_t came = t;
+  while (w.step(t, true, true)) t += 33;
+  CHECK_EQ((int) (t - came <= 150), 1);
+  CHECK_EQ((int) w.connected, 1);
+  CHECK_EQ((int) w.span(), 360);
+  CHECK_EQ((int) w.step(t + 33, true, true), 0);  // stays over
+
+  // Home Assistant is there but the blueprint never answers.
+  w.begin(600);
+  for (t = 600; w.step(t, t >= 1300, false); t += 33) {}
+  CHECK_EQ((int) (t >= 2800 && t <= 3000), 1);
+  CHECK_EQ((int) w.connected, 0);
+
+  // No Home Assistant: says why, then gives up.
+  w.begin(600);
+  CHECK_EQ((int) w.message(3900, false)[0], 0);
+  CHECK_EQ((int) (std::string(w.message(4000, false)) == "Looking for Wi-Fi"), 1);
+  CHECK_EQ((int) (std::string(w.message(5000, true)) == "Waiting for Home Assistant"), 1);
+  for (t = 600; w.step(t, false, false); t += 33) CHECK_EQ((int) (w.head >= 0 && w.head < 720), 1);
+  CHECK_EQ((int) (t >= 10000 && t < 10040), 1);
+  CHECK_EQ((int) w.connected, 0);
+  CHECK_EQ((int) w.message(t, false)[0], 0);
+
+  // A long stall doesn't make the light jump.
+  w.begin(600);
+  w.step(700, false, false);
+  float h = w.head;
+  w.step(2700, false, false);
+  CHECK_EQ((int) (w.head - h < 30), 1);
+
+  // Turns are kept, up to 5 clicks.
+  w.turn(3);
+  w.turn(9);
+  CHECK_EQ(w.steps, 5);
+  w.turn(-20);
+  CHECK_EQ(w.steps, -5);
+  w.begin(0);
+  CHECK_EQ(w.steps, 0);
+}
+
 static void test_address_suspect() {
   CHECK_EQ((int) address_suspect(true, false, 1200, 0, 9200), 1);
   CHECK_EQ((int) address_suspect(true, false, 1200, 0, 9100), 0);     // give it time
@@ -691,6 +746,7 @@ static void test_sleep_now() {
 
 int main() {
   test_wifi_log();
+  test_wake_show();
   test_address_suspect();
   test_sleep_now();
   test_roam_watch();

@@ -47,6 +47,54 @@ def test_firmware_points_at_the_published_manifest():
     assert "platform: esphome" not in text.split("\nota:")[1].split("\n\n")[0]
 
 
+NOTES = """# What's new
+
+## 1.2.0-beta.2
+
+- Only in
+  beta two.
+
+## 1.2.0
+
+**Do this first.** It
+matters.
+
+### New
+
+- See [the battery page](docs/BATTERY.md#x)
+  or [the web](https://example.com/a).
+
+## 1.1.0
+
+- Old.
+"""
+
+
+def test_home_assistant_gets_this_versions_notes():
+    assert make_manifest.release_notes(NOTES, "1.2.0") == (
+        "**Do this first.** It matters.\n\n### New\n\n"
+        "- See [the battery page](https://github.com/rclapp/ha-volume-knob/blob/main/docs/BATTERY.md#x)"
+        " or [the web](https://example.com/a)."
+    )
+
+
+def test_a_beta_shows_its_own_notes_first():
+    n = make_manifest.release_notes(NOTES, "1.2.0-beta.2")
+    assert n.startswith("### In this beta\n\n- Only in beta two.\n\n**Do this first.**")
+    assert "/blob/beta/docs/" in n and "Old" not in n
+
+
+@pytest.mark.parametrize("version", ["1.2.0-beta.3", "9.9.9"])
+def test_no_notes_is_an_error(version):
+    with pytest.raises(ValueError):
+        make_manifest.release_notes(NOTES, version)
+
+
+def test_notes_too_long_for_the_knob_are_an_error():
+    with pytest.raises(ValueError):
+        make_manifest.release_notes("## 1.0.0\n\n" + "- word\n" * 2000, "1.0.0")
+
+
 def test_command_line(tmp_path):
     (tmp_path / "f.bin").write_bytes(b"factory")
     (tmp_path / "o.bin").write_bytes(b"ota")
@@ -58,6 +106,10 @@ def test_command_line(tmp_path):
     )
     m = json.loads(out.read_text())
     assert m["builds"][0]["ota"]["md5"] == hashlib.md5(b"ota").hexdigest()
+    # What Home Assistant shows: this version's real notes.
+    v = make_manifest.project_version(CONFIG.read_text())
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert m["builds"][0]["ota"]["summary"] == make_manifest.release_notes(changelog, v)
 
 
 @pytest.mark.parametrize("name", ["volume-knob.yaml", "volume-knob-hwcheck.yaml"])

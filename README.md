@@ -177,12 +177,23 @@ Alexa (Echo) speakers, three changes to
 | [#3887](https://github.com/alandtse/alexa_media_player/pull/3887) | Volumes of idle Echos | An idle Echo may have no volume, so it's skipped when turning and the screen shows `--`. |
 | [#3888](https://github.com/alandtse/alexa_media_player/pull/3888) | Shows a volume set from Home Assistant at once | The screen catches up about 5 s after you turn, and quick turns step from the old level. |
 
-To try all three before they're released, install Alexa Media Player from
-the combined test branch
-[`rclapp/alexa_media_player@test/knob-combined`](https://github.com/rclapp/alexa_media_player/tree/test/knob-combined)
-(in HACS: add it as a custom repository and choose that branch), then
-restart Home Assistant. To go back, redownload the released version in
-HACS.
+To try all three before they're released, install
+[this test build](https://github.com/rclapp/alexa_media_player/releases/tag/v5.27.0-knob.1)
+(Alexa Media Player 5.27.0 plus the three changes) with HACS:
+
+1. In HACS, choose **⋮ → Custom repositories** and add
+   `https://github.com/rclapp/alexa_media_player` with the type
+   **Integration**. If you already have Alexa Media Player, leave it as it
+   is: this installs over it and keeps your settings.
+2. Open the one from `rclapp` and choose **Download**. Under **Need a
+   different version?** pick `v5.27.0-knob.1`. (The main branch, which HACS
+   may offer first, can't be installed.)
+3. Restart Home Assistant.
+
+An official update removes the three changes again, so skip those until the
+changes are part of one. To go back, choose **Redownload** on the official
+Alexa Media Player in HACS and restart. Don't choose **Remove** on either
+one: they share a folder, so that deletes both.
 
 A **volume override** in the blueprint is a good alternative for an Echo
 that's paired with a WiiM: map the Alexa entity to the WiiM entity and the

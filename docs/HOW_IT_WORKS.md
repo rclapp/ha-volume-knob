@@ -283,7 +283,7 @@ how each stage was tested.
 | Home Assistant | 2025.4 (blueprint) | 2026.12 |
 | ESPHome (to build) | 2026.12.0 | 2026.12.1 |
 | Speakers | Any `media_player` with volume set | WiiM, Echo, Alexa groups, Spotify |
-| Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP branch `test/knob-combined` |
+| Alexa (optional) | Alexa Media Player; PRs #3886, #3887, #3888 recommended (see the README) | AMP test build `v5.27.0-knob.1` |
 | Network | The knob must reach Home Assistant over HTTP for album art | |
 | Internet for updates | The knob fetches updates from GitHub Pages over HTTPS | |
 | Building firmware (extra secure setup only) | About 2 GB of free memory; a computer, or a Home Assistant with 4 GB+ RAM | A Mac. A 2 GB Raspberry Pi CM4 running Home Assistant ran out of memory |

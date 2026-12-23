@@ -120,8 +120,9 @@ clock face) without going back to the factory firmware, run `erase_flash`
 as above and install `volume-knob.factory.bin` again from ESPHome Web. Its
 **Prepare for first use** option does the same in the browser.
 
-## If you installed the Alexa Media Player test branch
+## If you installed the Alexa Media Player test build
 
-The Echo improvements came from a test branch of Alexa Media Player. To go
-back, reinstall the released Alexa Media Player from HACS (**Redownload**,
-pick the latest release) and restart Home Assistant.
+To go back to the official Alexa Media Player, open the one from `alandtse`
+in HACS, choose **⋮ → Redownload** (or **Download**), pick the latest
+release and restart Home Assistant. Don't choose **Remove** on the test
+build: the two share a folder.

@@ -507,6 +507,36 @@ static void test_shrink() {
   CHECK_EQ((int) out[0], 16 << 11);
 }
 
+static void test_center() {
+  // A wide picture (stride 5) lands in the middle, on black.
+  uint16_t in[] = {1, 2, 3, 4, 9, 5, 6, 7, 8, 9}, out[17];
+  for (auto &p : out) p = 0xFFFF;
+  center_rgb565(in, 4, 2, 5, out, 4);
+  const uint16_t wide[] = {0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0xFFFF};
+  for (int i = 0; i < 17; i++) CHECK_EQ((int) out[i], (int) wide[i]);
+  // A tall one, and an odd gap.
+  uint16_t tall[] = {1, 2, 3};
+  center_rgb565(tall, 1, 3, 1, out, 3);
+  const uint16_t t[] = {0, 1, 0, 0, 2, 0, 0, 3, 0};
+  for (int i = 0; i < 9; i++) CHECK_EQ((int) out[i], (int) t[i]);
+  // A square one is copied as it is.
+  center_rgb565(wide, 4, 4, 4, out, 4);
+  for (int i = 0; i < 16; i++) CHECK_EQ((int) out[i], (int) wide[i]);
+}
+
+static void test_move_watch() {
+  MoveWatch m;
+  CHECK_EQ((int) m.arrived(0, true, 100), 0);  // nothing asked
+  m.asked(2, 1000);
+  CHECK_EQ((int) m.arrived(1, true, 1500), 0);   // the old speaker
+  CHECK_EQ((int) m.arrived(2, false, 1600), 0);  // selected, no music yet
+  CHECK_EQ((int) m.arrived(2, true, 5000), 1);
+  CHECK_EQ((int) m.arrived(2, true, 5100), 0);   // only once
+  m.asked(2, 1000);  // refused: music there much later isn't this move
+  CHECK_EQ((int) m.arrived(2, true, 1000 + MOVE_WATCH_MS + 1), 0);
+  CHECK_EQ(m.to, -1);
+}
+
 static void test_vibration_strength() {
   // Light is what 0.11 and 0.12 had.
   CHECK_EQ(vibe_code(VIBE_DIAL, 0), buzz_code(false, 1, false));
@@ -575,6 +605,8 @@ static void test_roam_watch() {
 int main() {
   test_roam_watch();
   test_vibration_strength();
+  test_center();
+  test_move_watch();
   test_covers();
   test_idle_and_swipes();
   test_shrink();

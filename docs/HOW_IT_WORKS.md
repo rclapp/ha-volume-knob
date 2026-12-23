@@ -92,7 +92,7 @@ the knob's `device_id`, which the blueprint uses to ignore other knobs.
 | `progress` | | The knob wants the song's position, from 1.0 | Answers with `show_progress` (`title`, `position` and `duration` in seconds, `can_seek`) |
 | `seek` | `position` in seconds, `title` | A spot was picked in the song, from 1.0 | Jumps there, and plays if paused; nothing if the song has changed |
 | `sleep_stop` | `index` of the speaker the timer was set on | The sleep timer ended, from 1.0 | Fades out over about 20 s, stops the music, then puts the volume back |
-| `sleep_cancel` | | A touch or turn during that fade, from 1.0 | Puts the volume back and lets the music play on |
+| `sleep_cancel` | | A touch or turn during that fade, from 1.0; repeated each second until the blueprint answers | Puts the volume back and lets the music play on |
 | `refresh` | | The knob connects to Home Assistant | Just sends the status |
 
 After every change, and whenever a watched player changes, the blueprint

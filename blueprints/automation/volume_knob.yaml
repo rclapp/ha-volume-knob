@@ -203,6 +203,11 @@ triggers:
 conditions:
   - condition: template
     value_template: "{{ targets | count > 0 }}"
+  # Only the fade itself listens for this (below), and the knob repeats it
+  # until it is heard: a run of its own for each would only fill the queue.
+  - condition: template
+    value_template: >-
+      {{ trigger.id != 'knob' or trigger.event.data.action != 'sleep_cancel' }}
   # A playing player updates its position every few seconds. Skip those
   # refreshes: they would only resend the same status, and could fill the
   # queue and push out a turn of the knob.

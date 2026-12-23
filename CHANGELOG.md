@@ -39,6 +39,7 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 ### Fixed
 
 - An Echo's old song could show on a speaker that wasn't playing it.
+- An Alexa group could play without showing a title or cover.
 - A favorite could play the one next to it when Spotify reordered the list.
 
 ## 0.12.0

@@ -193,6 +193,7 @@ api:
               id(song_title_g) = title;
               id(song_dur) = 0;
               id(song_can) = false;
+              id(song_asks) = 0;
               id(song_due_ms) = millis() + 800;
               id(render_progress)->execute();
             } else if (playing != was_playing) {
@@ -202,6 +203,9 @@ api:
               if (millis() - id(song_jump_ms) > 4000) id(song_due_ms) = millis() + 800;
             }
             id(playing_g) = playing;
+            if (knob::move_watch.arrived(target_index, playing, millis())) id(timer_index) = target_index;
+            // The timer ended with nothing playing there: there is no fade.
+            if (id(fade_ms) != 0 && !playing && target_index == id(timer_index)) id(fade_ms) = 0;
             // The speaker's name and dots. After quick swipes, an answer to
             // an earlier one doesn't undo the last (swipe_speaker).
             id(status_fresh) = true;
@@ -318,11 +322,14 @@ api:
         can_seek: bool
       then:
         - lambda: |-
-            id(song_asks) = 0;
-            if (title != id(song_title_g)) {  // about another song: ask again
+            // About another song: this screen is behind, so ask for all of
+            // it. Three times at most (song_asks), until the song changes.
+            if (title != id(song_title_g)) {
+              if (id(song_asks) < 3) id(send_action)->execute("refresh");
               id(song_due_ms) = millis() + 2000;
               return;
             }
+            id(song_asks) = 0;
             id(song_pos) = position;
             id(song_at_ms) = millis();
             id(song_dur) = duration;
@@ -335,6 +342,7 @@ api:
         - lambda: |-
             id(move_wait_ms) = 0;
             id(fade_ms) = 0;
+            id(cancel_fade)->stop();
         - script.execute:
             id: show_toast
             text: !lambda "return message;"
@@ -891,6 +899,7 @@ script:
             id(timer_on) = at > 0;
             id(timer_end_ms) = millis() + (uint32_t) at * 60000u;
             id(timer_index) = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+            knob::move_watch.to = -1;
             id(show_timer)->execute();
             id(show_toast)->execute(at > 0 ? "Music stops in " + std::to_string(at) + " min"
                                            : std::string("Sleep timer off"));
@@ -938,6 +947,24 @@ script:
           data:
             action: sleep_stop
             index: !lambda "return id(timer_index);"
+  # A touch or turn during the fade: keep the music on. The blueprint can't
+  # hear this while it is changing the volume, so it is said again each
+  # second until it answers (show_message).
+  - id: cancel_fade
+    mode: restart
+    then:
+      - lambda: "id(fade_ms) = 0;"
+      - repeat:
+          count: 8
+          then:
+            - if:
+                condition: api.connected
+                then:
+                  - homeassistant.event:
+                      event: esphome.volume_knob
+                      data:
+                        action: sleep_cancel
+            - delay: 1s
   # Send the detents added up so far, as one turn.
   - id: send_turn
     then:
@@ -1012,8 +1039,9 @@ script:
           id(art_shown_g) = id(art_path_g);
           id(art_title_g) = id(song_title_g);
           id(art_ok) = true;
-      - lvgl.widget.show: art_img
-      - lvgl.widget.hide: [art_placeholder, art_failed]
+          lv_obj_remove_flag(id(art_img), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(art_placeholder), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_add_flag(id(art_failed), LV_OBJ_FLAG_HIDDEN);
   # A picture that didn't load gets one more try.
   - id: retry_art
     mode: restart
@@ -1706,7 +1734,7 @@ script:
             id(show_toast)->execute("Moving music...");
             id(send_action)->execute("move_here");
             id(move_wait_ms) = millis();
-            id(timer_index) = i;  // the sleep timer goes with the music
+            knob::move_watch.asked(i, millis());  // the sleep timer goes with the music
           }
   - id: send_select
     parameters:
@@ -1957,8 +1985,7 @@ script:
           // During the sleep timer's fade any touch keeps the music on, and
           // does nothing else.
           if (id(fade_ms) != 0) {
-            id(fade_ms) = 0;
-            id(send_action)->execute("sleep_cancel");
+            id(cancel_fade)->execute();
             id(touch_on_clock) = true;
           }
           if (id(ui_mode) == 1)
@@ -2169,9 +2196,8 @@ script:
           id(last_input_ms) = millis();
           bool fading = id(fade_ms) != 0;
           if (fading) {  // the sleep timer's fade: keep the music on
-            id(fade_ms) = 0;
             id(card_chosen_ms) = millis();
-            id(send_action)->execute("sleep_cancel");
+            id(cancel_fade)->execute();
           }
           if (id(screen_off)) {
             // The first click after the screen was off only wakes it.
@@ -2296,7 +2322,8 @@ image:
     on_download_finished:
       - lambda: |-
           if (id(art_fetch_g) != id(art_path_g)) return;
-          knob_cover_keep(id(art_fetch_g), id(album_art).get_lv_image_dsc());
+          if (knob_cover_keep(id(art_fetch_g), id(album_art).get_lv_image_dsc()) == nullptr)
+            ESP_LOGW("art", "Couldn't keep this cover");
           id(show_cover)->execute();
     # The download failed (usually a slow network): the music note stays,
     # with a quiet line under it so a missing cover doesn't look like a bug.
@@ -2478,7 +2505,7 @@ interval:
           id(show_toast)->execute("Moving music...");
           id(send_action)->execute("move_here");
           if (api::global_api_server->is_connected()) id(move_wait_ms) = millis();
-          id(timer_index) = id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g);
+          knob::move_watch.asked(id(swipe_index) >= 0 ? id(swipe_index) : id(target_index_g), millis());
   # Menus close, and the screen turns off, when nothing is touched.
   - interval: 1s
     then:
@@ -2517,7 +2544,9 @@ interval:
               id(timer_on) = false;
             }
           }
-          if (id(fade_ms) != 0 && millis() - id(fade_ms) > 25000) id(fade_ms) = 0;
+          // The blueprint says when the fade is over (show_message). It takes
+          // about 20 s, or 30 through Spotify.
+          if (id(fade_ms) != 0 && millis() - id(fade_ms) > 90000) id(fade_ms) = 0;
           // The song's position: moved on every second while it shows, and
           // asked for after a change and every 30 s. A blueprint that never
           // answers (before 0.13) is left alone after three tries.

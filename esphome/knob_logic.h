@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cstdint>
 #include <string>
 
@@ -415,6 +416,18 @@ inline bool overlay_shown(bool playing, bool has_title, bool waiting) {
   return waiting || (!playing && has_title);
 }
 
+// Put an RGB565 picture (stride in pixels) of at most size x size in the
+// middle of a size x size one, on black.
+inline void center_rgb565(const uint16_t *src, int w, int h, int stride, uint16_t *dst, int size) {
+  const int left = (size - w) / 2, top = (size - h) / 2;
+  for (int y = 0; y < size; y++) {
+    uint16_t *row = dst + y * size;
+    const bool in = y >= top && y < top + h;
+    if (!in || w < size) std::memset(row, 0, size * sizeof(uint16_t));
+    if (in) std::memcpy(row + left, src + (y - top) * stride, w * sizeof(uint16_t));
+  }
+}
+
 // Shrink an RGB565 picture (stride in pixels) to size x size, each pixel
 // the average of the ones it covers.
 inline void shrink_rgb565(const uint16_t *src, int w, int h, int stride, uint16_t *dst, int size) {
@@ -542,6 +555,26 @@ inline int timer_move(int minutes, int clicks) {
 }
 // Whole minutes left, rounded up, so it says 30 at the start and 1 at the end.
 inline int timer_left(int32_t ms) { return ms <= 0 ? 0 : (ms + 59999) / 60000; }
+
+// The sleep timer goes with the music when a hold moves it. Home Assistant
+// can refuse the move, so the timer waits until the music plays there.
+constexpr uint32_t MOVE_WATCH_MS = 30000;
+struct MoveWatch {
+  int to = -1;  // the speaker asked for; -1 none
+  uint32_t at = 0;
+  void asked(int index, uint32_t now) {
+    to = index;
+    at = now;
+  }
+  // For each status. True: the music has moved there.
+  bool arrived(int index, bool playing, uint32_t now) {
+    if (to >= 0 && now - at > MOVE_WATCH_MS) to = -1;
+    if (to < 0 || index != to || !playing) return false;
+    to = -1;
+    return true;
+  }
+};
+inline MoveWatch move_watch;
 
 // ---- Wi-Fi -----------------------------------------------------------------
 

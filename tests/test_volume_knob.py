@@ -1393,6 +1393,18 @@ async def test_sleep_timer_cancelled_by_a_touch(hass, calls):
     assert calls["message"][-1].data["message"] == "Music stays on"
 
 
+async def test_sleep_cancel_starts_no_run_of_its_own(hass, calls):
+    """The knob repeats it until it is heard; that must not fill the queue."""
+    song(hass)
+    await hass.async_block_till_done()
+    before = len(calls["status"])
+    for _ in range(8):
+        await knob(hass, "sleep_cancel")
+    assert len(calls["status"]) == before
+    await knob(hass, "refresh")
+    assert len(calls["status"]) == before + 1
+
+
 async def test_sleep_timer_with_nothing_playing(hass, calls):
     song(hass, state="paused")
     await knob(hass, "sleep_stop", index=2)

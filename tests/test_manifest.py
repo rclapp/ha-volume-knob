@@ -103,6 +103,15 @@ def test_each_install_button_only_fits_its_own_chip():
     assert [b["chipFamily"] for b in knob["builds"]] == ["ESP32-S3"]
 
 
+def test_installer_script_is_pinned():
+    # It writes firmware and sees the Wi-Fi password: only a version we tried.
+    import re
+
+    site = (ROOT / "site" / "index.html").read_text()
+    urls = re.findall(r'<script[^>]*src="([^"]+)"', site)
+    assert urls and all(re.search(r"@\d+\.\d+\.\d+/", u) for u in urls)
+
+
 def test_docs_link_to_the_install_section():
     assert 'id="try-it"' in (ROOT / "site" / "index.html").read_text()
 

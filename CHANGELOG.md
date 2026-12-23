@@ -4,6 +4,10 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.2
+
+- Nothing new on the knob. This one tests updating over the air.
+
 ## 1.1.0
 
 ### New

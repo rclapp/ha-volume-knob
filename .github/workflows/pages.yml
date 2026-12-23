@@ -17,6 +17,7 @@ on:
       - "site/**"
       - "esphome/**"
       - "second-chip/**"
+      - "CHANGELOG.md"
       - "scripts/make_manifest.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:

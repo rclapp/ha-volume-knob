@@ -350,6 +350,77 @@ struct RoamWatch {
   }
 };
 
+// ---- What the Wi-Fi did -------------------------------------------------------
+
+// The steps of one connection, for Home Assistant: "0.9 on, 1.2 failed: not
+// found (201), 3.8 search done, 4.6 address". Seconds since the start, or
+// since the connection was lost. A state in Home Assistant holds 255 letters.
+struct WifiLog {
+  char text[241] = {};
+  size_t len = 0;
+  bool full = false;
+  uint32_t from = 0;
+  void begin(uint32_t ms) {
+    len = 0;
+    text[0] = 0;
+    full = false;
+    from = ms;
+  }
+  void add(uint32_t ms, const char *what) {
+    if (full) return;
+    char step[64];
+    uint32_t t = (ms - from) / 100;
+    int n = snprintf(step, sizeof(step), "%s%u.%u %s", len ? ", " : "", (unsigned) (t / 10),
+                     (unsigned) (t % 10), what);
+    if (n < 0) return;
+    if (n >= (int) sizeof(step)) n = sizeof(step) - 1;
+    if (len + n + 5 >= sizeof(text)) {  // room for the dots
+      memcpy(text + len, ", ...", 6);
+      len += 5;
+      full = true;
+      return;
+    }
+    memcpy(text + len, step, n);
+    len += n;
+    text[len] = 0;
+  }
+};
+// The driver's reasons (wifi_err_reason_t) that come up in practice.
+inline const char *wifi_reason(int reason) {
+  switch (reason) {
+    case 2: return "login expired";
+    case 3: case 8: return "left";
+    case 4: return "idle";
+    case 15: case 204: return "password check timed out";
+    case 200: return "signal lost";
+    case 201: return "not found";
+    case 202: return "login refused";
+    case 203: return "joining refused";
+    case 205: return "no answer";
+    default: return "other";
+  }
+}
+
+// ---- "Go to sleep" from Home Assistant ----------------------------------------
+
+// Why the knob can't sleep now, or nullptr: it can. usb: 1 on, 0 off, -1
+// not known yet.
+inline const char *sleep_now_blocked(int usb, bool updating, bool timer) {
+  if (updating) return "Updating: staying awake";
+  if (usb == 1) return "On USB power: staying awake";
+  if (usb < 0) return "Just started: try again";
+  if (timer) return "Sleep timer is on: staying awake";
+  return nullptr;
+}
+// Asked at asked_ms (0: not): sleep once the message was up for a moment,
+// unless the knob was used meanwhile.
+inline bool sleep_now_cancelled(uint32_t asked_ms, uint32_t input_ms) {
+  return asked_ms != 0 && (int32_t) (input_ms - asked_ms) > 0;
+}
+inline bool sleep_now_due(uint32_t asked_ms, uint32_t input_ms, uint32_t now) {
+  return asked_ms != 0 && !sleep_now_cancelled(asked_ms, input_ms) && now - asked_ms >= 1500;
+}
+
 // ---- Idle screens and swipes ------------------------------------------------
 
 // What the main screen (0) or the big album art (8) should become after

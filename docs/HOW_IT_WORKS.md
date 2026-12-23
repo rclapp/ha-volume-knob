@@ -247,7 +247,7 @@ off. To protect the battery, music stops counting after 4 hours without a
 touch, and with the battery under 20% the knob sleeps after 15 minutes idle,
 music or not (never still means never). A turn, a touch or USB power wakes it; it then takes a
 few seconds to reconnect. It doesn't sleep on USB power or while a sleep timer
-runs.
+runs. **Go to sleep** on its device page in Home Assistant does it right away.
 
 **Dim at night** caps the backlight at 35% while Home Assistant's sun is
 below the horizon (`sun.sun`, elevation under -3 degrees). It doesn't

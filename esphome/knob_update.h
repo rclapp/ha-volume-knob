@@ -34,7 +34,12 @@ inline bool knob_update_install() {
   u->perform(false);
   return true;
 }
+inline bool knob_updating() {
+  auto *u = knob_updater();
+  return u != nullptr && u->state == esphome::update::UPDATE_STATE_INSTALLING;
+}
 #else
+inline bool knob_updating() { return false; }
 inline void knob_update_channel(bool) {}
 inline void knob_update_check() {}
 inline bool knob_update_install() { return false; }

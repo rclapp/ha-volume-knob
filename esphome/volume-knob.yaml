@@ -61,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.4"
+    version: "1.1.0-beta.5"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -78,6 +78,10 @@ esphome:
     - priority: 1100
       then:
         - lambda: "knob_release_pins_at_start();"
+    # Just after Wi-Fi (250) has started.
+    - priority: 249
+      then:
+        - lambda: "knob_wifi_record();"
     - priority: -100
       then:
         - lambda: |-
@@ -113,6 +117,8 @@ esp32:
       CONFIG_ULP_COPROC_ENABLED: y
       CONFIG_ULP_COPROC_TYPE_FSM: y
       CONFIG_ULP_COPROC_RESERVE_MEM: "512"
+      # Room for the Wi-Fi record, which is written there (knob_wifi.h).
+      CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE: "4096"
 
 psram:
   mode: octal
@@ -425,6 +431,18 @@ button:
     on_press:
       - lambda: |-
           id(show_toast)->execute(knob_update_install() ? "Updating..." : "No update to install");
+  # Deep sleep now, on battery: the same as when the time is up.
+  - platform: template
+    id: sleep_now
+    name: Go to sleep
+    icon: mdi:sleep
+    entity_category: config
+    on_press:
+      - lambda: |-
+          const char *no = knob::sleep_now_blocked(id(usb_now), knob_updating(),
+                                                   id(timer_on) || id(fade_ms) != 0);
+          id(sleep_asked_ms) = no ? 0 : (millis() | 1);
+          id(show_toast)->execute(no ? no : "Going to sleep...");
 
 dashboard_import:
   package_import_url: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
@@ -794,6 +812,10 @@ globals:
     type: uint32_t
     initial_value: "0"
   # USB power from the raw battery reading: -1 unknown, 0 off, 1 on.
+  # When "Go to sleep" was pressed in Home Assistant; 0: it wasn't.
+  - id: sleep_asked_ms
+    type: uint32_t
+    initial_value: "0"
   - id: usb_now
     type: int
     initial_value: "-1"
@@ -2654,6 +2676,8 @@ interval:
             id(ring_drag) = false;
           }
           if (id(fav_waiting)) id(take_favorites)->execute();
+          char steps[241];
+          if (knob_wifi_take(steps)) id(wifi_steps).publish_state(steps);
           // Deep sleep on battery: Settings → Display & power → Knob sleeps,
           // counted from the last touch or the end of the music.
           static knob::SleepWatch sleep_watch;
@@ -2662,6 +2686,11 @@ interval:
                   api::global_api_server->is_connected(true),
               id(last_input_ms), millis(), id(sleep_idx), id(usb_now),
               knob::battery_meter.percent());
+          // Asked to from Home Assistant.
+          if (knob::sleep_now_cancelled(id(sleep_asked_ms), id(last_input_ms)) || id(usb_now) == 1 ||
+              knob_updating())
+            id(sleep_asked_ms) = 0;
+          if (knob::sleep_now_due(id(sleep_asked_ms), id(last_input_ms), millis())) sleep_due = true;
           if (!id(go_to_sleep)->is_running() && !id(touch_down) &&
               !id(timer_on) && id(fade_ms) == 0 &&
               sleep_due && knob_wake_pins_idle()) {
@@ -2810,6 +2839,13 @@ text_sensor:
     id: wifi_ap
     name: Wi-Fi access point
     icon: mdi:access-point
+    entity_category: diagnostic
+    update_interval: never
+  # How the last connection went, step by step (knob_wifi.h).
+  - platform: template
+    id: wifi_steps
+    name: Wi-Fi steps
+    icon: mdi:wifi-cog
     entity_category: diagnostic
     update_interval: never
 

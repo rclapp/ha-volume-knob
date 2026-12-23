@@ -1,6 +1,12 @@
 #pragma once
-// Wi-Fi power saving, switched from the settings screen at run time.
+// Wi-Fi power saving, switched from the settings screen at run time, and a
+// record of each connection for Home Assistant ("Wi-Fi steps").
+#include <esp_event.h>
+#include <esp_netif.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
+#include <mutex>
+#include "knob_logic.h"
 #include "esphome/components/wifi/wifi_component.h"
 
 inline void knob_apply_wifi_saver(bool saver) {
@@ -9,4 +15,52 @@ inline void knob_apply_wifi_saver(bool saver) {
   // Store it so ESPHome reapplies it after a reconnect, then apply it now.
   if (global_wifi_component != nullptr) global_wifi_component->set_power_save_mode(mode);
   esp_wifi_set_ps(saver ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+}
+
+// Written by the system's event task, read by the main loop.
+static std::mutex knob_wifi_lock;
+static knob::WifiLog knob_wifi_log;
+static bool knob_wifi_up = false;     // has an address
+static bool knob_wifi_ready = false;  // a finished record to publish
+
+inline void knob_wifi_event(void *, esp_event_base_t base, int32_t id, void *data) {
+  uint32_t now = (uint32_t) (esp_timer_get_time() / 1000);
+  char what[56];
+  std::lock_guard<std::mutex> guard(knob_wifi_lock);
+  if (base == IP_EVENT) {
+    if (id != IP_EVENT_STA_GOT_IP || knob_wifi_up) return;
+    knob_wifi_log.add(now, "address");
+    knob_wifi_up = knob_wifi_ready = true;
+  } else if (id == WIFI_EVENT_SCAN_DONE) {
+    // While connected this is only a look for a closer access point.
+    if (!knob_wifi_up) knob_wifi_log.add(now, "search done");
+  } else if (id == WIFI_EVENT_STA_CONNECTED) {
+    auto *e = static_cast<wifi_event_sta_connected_t *>(data);
+    snprintf(what, sizeof(what), "joined ..%02X:%02X ch %d", e->bssid[4], e->bssid[5], (int) e->channel);
+    if (!knob_wifi_up) knob_wifi_log.add(now, what);
+  } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
+    auto *e = static_cast<wifi_event_sta_disconnected_t *>(data);
+    snprintf(what, sizeof(what), "%s: %s (%d)", knob_wifi_up ? "lost" : "failed",
+             knob::wifi_reason(e->reason), (int) e->reason);
+    if (knob_wifi_up) knob_wifi_log.begin(now);
+    knob_wifi_up = false;
+    knob_wifi_log.add(now, what);
+  }
+}
+// Right after ESPHome started Wi-Fi (which makes the event loop).
+inline void knob_wifi_record() {
+  {
+    std::lock_guard<std::mutex> guard(knob_wifi_lock);
+    knob_wifi_log.add((uint32_t) (esp_timer_get_time() / 1000), "on");
+  }
+  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &knob_wifi_event, nullptr);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &knob_wifi_event, nullptr);
+}
+// The record of the connection just made, once.
+inline bool knob_wifi_take(char (&out)[241]) {
+  std::lock_guard<std::mutex> guard(knob_wifi_lock);
+  if (!knob_wifi_ready) return false;
+  knob_wifi_ready = false;
+  memcpy(out, knob_wifi_log.text, sizeof(out));
+  return true;
 }

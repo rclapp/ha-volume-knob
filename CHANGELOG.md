@@ -4,6 +4,13 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.5
+
+- **Wi-Fi steps** on the device page shows how the last connection went, step
+  by step with times, to find out why some starts are slow.
+- **Go to sleep** on the device page puts the knob into deep sleep right away.
+  Turn or touch it to wake it. On USB power it stays awake.
+
 ## 1.1.0-beta.4
 
 - **Wi-Fi access point** on the device page shows which access point the knob
@@ -29,7 +36,9 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
   page in Home Assistant. Stable is the default. **Check for updates** and
   **Install channel version** are there too.
 - **Wake timing** on the device page shows how long the knob took to start.
-- **Wi-Fi access point** there shows which one the knob is on.
+- **Wi-Fi access point** and **Wi-Fi steps** there show where the knob is
+  connected and how that went.
+- **Go to sleep** on the device page puts the knob to sleep right away.
 
 ### Better
 

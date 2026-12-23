@@ -643,7 +643,46 @@ static void test_roam_watch() {
   CHECK_EQ((int) r.update(-127, false, ms), 0);
 }
 
+static void test_wifi_log() {
+  WifiLog l;
+  CHECK_EQ(std::string(l.text), std::string(""));
+  l.add(940, "on");
+  l.add(1290, "failed: not found (201)");
+  l.add(12500, "address");
+  CHECK_EQ(std::string(l.text), std::string("0.9 on, 1.2 failed: not found (201), 12.5 address"));
+  l.begin(500000);  // lost: counts from there
+  l.add(500000, "lost: signal lost (200)");
+  l.add(503100, "address");
+  CHECK_EQ(std::string(l.text), std::string("0.0 lost: signal lost (200), 3.1 address"));
+  for (int i = 0; i < 100; i++) l.add(504000 + i * 1000, "failed: password check timed out (15)");
+  CHECK_EQ((int) (l.len == strlen(l.text) && l.len <= 240), 1);
+  CHECK_EQ(std::string(l.text).substr(l.len - 5), std::string(", ..."));
+  l.begin(0);
+  l.add(0, std::string(300, 'x').c_str());  // too long: cut, not overrun
+  CHECK_EQ((int) (l.len == strlen(l.text) && l.len < 64), 1);
+  CHECK_EQ(std::string(wifi_reason(201)), std::string("not found"));
+  CHECK_EQ(std::string(wifi_reason(999)), std::string("other"));
+}
+
+static void test_sleep_now() {
+  CHECK_EQ((int) (sleep_now_blocked(0, false, false) == nullptr), 1);
+  CHECK_EQ((int) (sleep_now_blocked(1, false, false) != nullptr), 1);
+  CHECK_EQ((int) (sleep_now_blocked(-1, false, false) != nullptr), 1);
+  CHECK_EQ((int) (sleep_now_blocked(0, true, false) != nullptr), 1);
+  CHECK_EQ((int) (sleep_now_blocked(0, false, true) != nullptr), 1);
+  CHECK_EQ((int) sleep_now_due(0, 0, 900000), 0);         // never asked
+  CHECK_EQ((int) sleep_now_due(10001, 5000, 11000), 0);   // the message first
+  CHECK_EQ((int) sleep_now_due(10001, 5000, 11600), 1);
+  CHECK_EQ((int) sleep_now_due(10001, 10500, 60000), 0);  // used meanwhile
+  CHECK_EQ((int) sleep_now_cancelled(10001, 10500), 1);
+  CHECK_EQ((int) sleep_now_cancelled(10001, 5000), 0);
+  CHECK_EQ((int) sleep_now_cancelled(0, 10500), 0);
+  CHECK_EQ((int) sleep_now_due(4294967001u, 4294960000u, 1500), 1);  // the clock wraps
+}
+
 int main() {
+  test_wifi_log();
+  test_sleep_now();
   test_roam_watch();
   test_vibration_strength();
   test_center();

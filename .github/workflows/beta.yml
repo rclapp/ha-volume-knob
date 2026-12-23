@@ -1,0 +1,60 @@
+name: Beta
+
+# A push to the beta branch: run the tests, then publish it for knobs on the
+# beta channel (Update channel: Beta). The publishing itself is pages.yml,
+# run from main, so the stable firmware on the site is always main's.
+
+on:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta
+  cancel-in-progress: true
+
+jobs:
+  # Knobs only update when the version changes.
+  version:
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: New firmware needs a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version() { python3 -c "import sys; sys.path.insert(0, 'scripts'); import make_manifest as m; print(m.project_version(sys.stdin.read()))"; }
+          last=$(gh run list --workflow beta.yml --branch beta --status success --limit 1 \
+            --json headSha --jq '.[0].headSha // ""')
+          new=$(version < esphome/volume-knob.yaml)
+          echo "this beta: $new, last: ${last:-none}"
+          if [ -z "$last" ] || ! git cat-file -e "$last" 2>/dev/null; then exit 0; fi
+          old=$(git show "$last:esphome/volume-knob.yaml" | version)
+          if [ "$old" = "$new" ] && ! git diff --quiet "$last" HEAD -- esphome; then
+            echo "::error::The firmware changed but the version is still $new. Raise it."
+            exit 1
+          fi
+
+  tests:
+    needs: version
+    uses: ./.github/workflows/tests.yml
+
+  publish:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Publish both channels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" --ref main -f beta_sha="$GITHUB_SHA"

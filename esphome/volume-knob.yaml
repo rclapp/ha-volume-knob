@@ -61,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0-beta.3"
+    version: "1.1.0-beta.4"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -2795,6 +2795,23 @@ text_sensor:
       name: IP address
     ssid:
       id: ssid_txt
+    # Which of a mesh's access points the knob is on.
+    bssid:
+      id: wifi_bssid
+      internal: true
+      on_value:
+        - lambda: |-
+            if (x == "unknown") return;
+            char t[40];
+            snprintf(t, sizeof(t), "%s, channel %d", x.c_str(),
+                     (int) wifi::global_wifi_component->get_wifi_channel());
+            id(wifi_ap).publish_state(t);
+  - platform: template
+    id: wifi_ap
+    name: Wi-Fi access point
+    icon: mdi:access-point
+    entity_category: diagnostic
+    update_interval: never
 
 # Inter for all text; Montserrat (built in) only for the symbols. bpp 4
 # gives anti-aliased edges (ESPHome's default of 1 looks jagged).

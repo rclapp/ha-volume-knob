@@ -4,6 +4,11 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0-beta.4
+
+- **Wi-Fi access point** on the device page shows which access point the knob
+  is on, and its channel. In a mesh, that tells you if it's a distant one.
+
 ## 1.1.0-beta.3
 
 - **Faster wake-up.** The knob goes straight to the Wi-Fi access point it
@@ -24,6 +29,7 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
   page in Home Assistant. Stable is the default. **Check for updates** and
   **Install channel version** are there too.
 - **Wake timing** on the device page shows how long the knob took to start.
+- **Wi-Fi access point** there shows which one the knob is on.
 
 ### Better
 

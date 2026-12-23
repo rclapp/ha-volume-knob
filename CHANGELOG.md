@@ -4,6 +4,17 @@ New firmware shows up in Home Assistant under **Settings → System →
 Updates**. The blueprint is updated separately: **Settings → Automations &
 scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
+## 1.1.0
+
+### Better
+
+- **The knob stays awake while music plays,** so you can skip a song right
+  away. The screen still turns off. After 4 hours without a touch, or with
+  the battery under 20%, it sleeps anyway.
+- **It sleeps an hour after the last touch or the end of the music,** instead
+  of 15 minutes. A knob still on 15 minutes moves to 1 hour with this update;
+  change it back under Settings → Display & power → Knob sleeps.
+
 ## 1.0.0
 
 **Re-import the blueprint with this one.** The new features need both.

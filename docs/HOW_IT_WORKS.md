@@ -239,9 +239,13 @@ A swipe shows the next speaker's name at once, before Home Assistant answers.
 Pausing on the big album art keeps it open, with a pulsing pause sign. The
 menu, album art and clock times are substitutions at the top of the config.
 
-**Sleep on battery:** after 15 minutes idle (5, 15 or 30 minutes, 1 hour or
-never, under Settings → Display & power → Knob sleeps) the knob goes into deep
-sleep, with Wi-Fi off. A turn, a touch or USB power wakes it; it then takes a
+**Sleep on battery:** while music plays on the knob's speaker, the knob stays
+awake with the screen off, so a skip works at once. An hour after the last
+touch or the end of the music (5, 15 or 30 minutes, 1 hour or never, under
+Settings → Display & power → Knob sleeps) it goes into deep sleep, with Wi-Fi
+off. To protect the battery, music stops counting after 4 hours without a
+touch, and with the battery under 20% the knob sleeps after 15 minutes idle,
+music or not (never still means never). A turn, a touch or USB power wakes it; it then takes a
 few seconds to reconnect. It doesn't sleep on USB power or while a sleep timer
 runs.
 
@@ -325,8 +329,8 @@ Known limits, roughly in order of how much you'd notice them:
 - **Wi-Fi is weak in the metal case:** about −80 dBm a room away from the
   router. It works, but keep the knob within reasonable range. Power saver
   saves battery but can make a weak link less reliable.
-- **Battery life depends on the second chip.** The knob sleeps after 15
-  minutes idle on battery, but the board's second chip never does until you
+- **Battery life depends on the second chip.** The knob sleeps on
+  battery an hour after the last touch or the music stops, but the board's second chip never does until you
   [put it to sleep](BATTERY.md#put-the-second-chip-to-sleep). See
   [Battery life](BATTERY.md) for the tests. The battery level is an estimate
   from the voltage.

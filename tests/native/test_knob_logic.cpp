@@ -401,22 +401,50 @@ static void test_battery_meter() {
 static void test_sleep_and_low_battery() {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   // Sleep after choices.
-  CHECK_EQ(sleep_after_seconds(SLEEP_DEFAULT), 900);
+  CHECK_EQ(sleep_after_seconds(SLEEP_DEFAULT), 3600);
   CHECK_EQ(sleep_after_seconds(4), 0);
-  CHECK_EQ(sleep_after_seconds(-1), 900);
-  CHECK_EQ(sleep_after_seconds(9), 900);
+  CHECK_EQ(sleep_after_seconds(-1), 3600);
+  CHECK_EQ(sleep_after_seconds(9), 3600);
   CHECK_STR(sleep_after_label(3), "1 hour");
   CHECK_STR(sleep_after_label(4), "Never");
+  CHECK_STR(sleep_after_label(SLEEP_DEFAULT_1_0), "15 min");
   CHECK_EQ(sleep_after_next(4, 1), 0);
   CHECK_EQ(sleep_after_next(0, -1), 4);
-  // should_sleep: battery only, after the idle time, not in the first minute.
-  CHECK_EQ(should_sleep(900000, 1000000, 1, 0), true);
-  CHECK_EQ(should_sleep(899999, 1000000, 1, 0), false);
-  CHECK_EQ(should_sleep(900000, 1000000, 1, 1), false);   // on USB
-  CHECK_EQ(should_sleep(900000, 1000000, 1, -1), false);  // not known yet
-  CHECK_EQ(should_sleep(9000000, 9000000, 4, 0), false);  // Never
-  CHECK_EQ(should_sleep(300000, 59000, 0, 0), false);     // just started
-  CHECK_EQ(should_sleep(300000, 60000, 0, 0), true);
+  {  // SleepWatch: battery only, after the idle time, not in the first minute.
+    const uint32_t MIN = 60000, H = 60 * MIN;
+    CHECK_EQ(SleepWatch().due(false, 0, 15 * MIN, 1, 0, 80), true);
+    CHECK_EQ(SleepWatch().due(false, 0, 15 * MIN - 1, 1, 0, 80), false);
+    CHECK_EQ(SleepWatch().due(false, 0, 15 * MIN, 1, 1, 101), false);  // on USB
+    CHECK_EQ(SleepWatch().due(false, 0, 15 * MIN, 1, -1, -1), false);  // not known yet
+    CHECK_EQ(SleepWatch().due(false, 0, 20 * H, 4, 0, 80), false);     // Never
+    CHECK_EQ(SleepWatch().due(false, 0, 59000, 0, 0, 80), false);
+    // Runs every second from `from`; when it first says sleep, in minutes.
+    auto run = [&](int idx, uint32_t music_until, int pct, uint32_t low_from, uint32_t low_to) {
+      SleepWatch w;
+      for (uint32_t t = 0; t < 12 * H; t += 1000)
+        if (w.due(t < music_until, 0, t, idx, 0, t >= low_from && t < low_to ? pct : 80)) return (int) (t / MIN);
+      return -1;
+    };
+    CHECK_EQ(run(3, 0, 80, 0, 0), 60);             // no music
+    CHECK_EQ(run(3, 2 * H, 80, 0, 0), 179);        // an hour after it stops
+    CHECK_EQ(run(0, 2 * H, 80, 0, 0), 124);        // 5 min after it stops
+    CHECK_EQ(run(3, 12 * H, 80, 0, 0), 240);       // left on overnight: 4 h
+    CHECK_EQ(run(3, 3 * H + 30 * MIN, 80, 0, 0), 240);
+    CHECK_EQ(run(4, 12 * H, 10, 0, 12 * H), -1);   // Never stays never
+    CHECK_EQ(run(3, 12 * H, 19, 0, 12 * H), 15);   // low battery: 15 min
+    CHECK_EQ(run(0, 12 * H, 19, 0, 12 * H), 5);    // or sooner if chosen
+    CHECK_EQ(run(3, 12 * H, 19, 2 * H, 12 * H), 123);       // turns low while playing
+    CHECK_EQ(run(3, 2 * H, 19, H, H + 2 * MIN), 179);       // a dip doesn't count
+    CHECK_EQ(run(3, 12 * H, 20, 0, 12 * H), 240);           // 20% is not low
+    // A turn starts the 4 hours again.
+    SleepWatch w;
+    CHECK_EQ(w.due(true, 3 * H, 6 * H, 3, 0, 80), false);
+    CHECK_EQ(w.due(true, 3 * H, 7 * H, 3, 0, 80), true);
+    // Home Assistant away for a moment mid-song: not asleep at once.
+    SleepWatch v;
+    CHECK_EQ(v.due(true, 0, 2 * H, 3, 0, 80), false);
+    CHECK_EQ(v.due(false, 0, 2 * H + MIN, 3, 0, 80), false);
+  }
   // battery_check.
   int low = 0;
   bool warned = false;

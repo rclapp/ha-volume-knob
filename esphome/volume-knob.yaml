@@ -30,7 +30,8 @@
 # first, after 15 s: a turn or a swipe there works at once, and a tap brings
 # the main screen back. The screen turns off after 2 min idle; while it is off, Wi-Fi saves
 # power and the processor slows down. On battery the knob goes to deep
-# sleep after 15 min idle (Settings → Display → Sleep after), and on an
+# sleep after 1 hour without a touch or music (Settings → Display & power →
+# Knob sleeps), and on an
 # empty battery. The first tap or click on the clock or on a dark screen
 # only wakes it back to the main screen; a swipe also does its job.
 #
@@ -60,7 +61,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.0.0"
+    version: "1.1.0"
   includes:
     - knob_logic.h
     - knob_wifi.h
@@ -82,6 +83,12 @@ esphome:
             knob_apply_wifi_saver(id(wifi_saver));
             knob_cpu_rest(false);
             knob_dial_setup();
+            // Once: firmware 1.0 saved its 15 min default. Move it to the new
+            // one; any other choice stays.
+            if (!id(sleep_idx_moved)) {
+              if (id(sleep_idx) == knob::SLEEP_DEFAULT_1_0) id(sleep_idx) = knob::SLEEP_DEFAULT;
+              id(sleep_idx_moved) = true;
+            }
         - script.execute: apply_theme
         - script.execute: ble_when_offline
         # The touch chip is ready a moment after its reset.
@@ -557,6 +564,10 @@ globals:
     type: int
     restore_value: true
     initial_value: "knob::SLEEP_DEFAULT"
+  - id: sleep_idx_moved
+    type: bool
+    restore_value: true
+    initial_value: "false"
   # Low battery: averaged readings under empty in a row, and whether it
   # has warned since the last charge.
   - id: low_count
@@ -2586,12 +2597,17 @@ interval:
             id(ring_drag) = false;
           }
           if (id(fav_waiting)) id(take_favorites)->execute();
-          // Deep sleep on battery after Settings → Display → Sleep after.
+          // Deep sleep on battery: Settings → Display & power → Knob sleeps,
+          // counted from the last touch or the end of the music.
+          static knob::SleepWatch sleep_watch;
+          bool sleep_due = sleep_watch.due(
+              id(playing_g) && api::global_api_server != nullptr &&
+                  api::global_api_server->is_connected(true),
+              id(last_input_ms), millis(), id(sleep_idx), id(usb_now),
+              knob::battery_meter.percent());
           if (!id(go_to_sleep)->is_running() && !id(touch_down) &&
               !id(timer_on) && id(fade_ms) == 0 &&
-              knob::should_sleep(millis() - id(last_input_ms), millis(), id(sleep_idx),
-                                 id(usb_now)) &&
-              knob_wake_pins_idle()) {
+              sleep_due && knob_wake_pins_idle()) {
             id(go_to_sleep)->execute(false);
             return;
           }
@@ -3752,7 +3768,7 @@ lvgl:
             long_mode: WRAP
             text_font: inter_14
             text_color: 0x6E6E6E
-            text: "The knob only sleeps on battery"
+            text: "On battery, once the music stops"
         - label:
             align: TOP_MID
             y: 300

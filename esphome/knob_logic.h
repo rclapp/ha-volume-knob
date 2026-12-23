@@ -485,7 +485,8 @@ inline std::string art_key(const std::string &path) {
 
 // Sleep after: the choices the Display page cycles through. Only on battery.
 constexpr int SLEEP_CHOICES = 5;
-constexpr int SLEEP_DEFAULT = 1;  // 15 min
+constexpr int SLEEP_DEFAULT = 3;  // 1 hour
+constexpr int SLEEP_DEFAULT_1_0 = 1;  // firmware 1.0 shipped with 15 min
 inline int sleep_after_seconds(int i) {
   static const int s[SLEEP_CHOICES] = {300, 900, 1800, 3600, 0};
   return (i >= 0 && i < SLEEP_CHOICES) ? s[i] : s[SLEEP_DEFAULT];
@@ -498,14 +499,43 @@ inline int sleep_after_next(int i, int step) {
   int n = (i + step) % SLEEP_CHOICES;
   return n < 0 ? n + SLEEP_CHOICES : n;
 }
-// Time for deep sleep: on battery (usb 0, not unknown), idle for the chosen
-// time, and up for at least a minute, so a knob can always be reached
-// after it starts.
-inline bool should_sleep(uint32_t idle_ms, uint32_t uptime_ms, int idx, int usb) {
-  int s = sleep_after_seconds(idx);
-  if (s <= 0 || usb != 0 || uptime_ms < 60000) return false;
-  return idle_ms >= (uint32_t) s * 1000u;
-}
+// Decides when to deep sleep. Only on battery (usb 0, not unknown), and up
+// for at least a minute, so a knob can always be reached after it starts.
+// While music plays the knob stays awake, so a skip works at once, and the
+// Sleep after time starts when the music stops. Two limits protect the
+// battery: untouched for 4 hours, music no longer counts; and on a low
+// battery it doesn't count either, and 15 minutes idle is enough.
+constexpr uint32_t SLEEP_MUSIC_MAX_MS = 4u * 3600u * 1000u;
+constexpr int SLEEP_LOW_PCT = 20;
+constexpr int SLEEP_LOW_SECONDS = 900;
+// The battery reading dips for a minute or so when the knob is busy: low
+// only counts once it lasts.
+constexpr uint32_t SLEEP_LOW_FOR_MS = 180000;
+struct SleepWatch {
+  uint32_t music_ms = 0;  // when music was last known to play
+  bool music = false;     // it has played since the knob started
+  uint32_t low_ms = 0;    // low since
+  bool low = false;
+  // Every second. `playing` only while Home Assistant is connected, `pct`
+  // as BatteryMeter::percent().
+  bool due(bool playing, uint32_t input_ms, uint32_t now, int idx, int usb, int pct) {
+    if (playing) {
+      music = true;
+      music_ms = now;
+    }
+    bool is_low = usb == 0 && pct >= 0 && pct < SLEEP_LOW_PCT;
+    if (is_low && !low) low_ms = now;
+    low = is_low;
+    int s = sleep_after_seconds(idx);
+    if (s <= 0 || usb != 0 || now < 60000) return false;
+    bool save = low && now - low_ms >= SLEEP_LOW_FOR_MS;
+    if (save && s > SLEEP_LOW_SECONDS) s = SLEEP_LOW_SECONDS;
+    uint32_t idle = now - input_ms;
+    uint32_t quiet = idle;
+    if (music && !save && idle < SLEEP_MUSIC_MAX_MS && now - music_ms < idle) quiet = now - music_ms;
+    return quiet >= (uint32_t) s * 1000u;
+  }
+};
 
 // ---- Song position, jumping to a spot, sleep timer --------------------------
 

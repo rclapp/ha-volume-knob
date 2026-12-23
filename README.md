@@ -122,6 +122,14 @@ checks it, and restarts. No USB, no ESPHome Builder.
 **Settings → Automations & scenes → Blueprints → Rotary volume knob → ⋮ →
 Re-import blueprint**. Your settings are kept.
 
+**Stable or beta:** the knob gets finished releases by default. To try new
+features first, set **Update channel** to **Beta** on the knob's device page
+(firmware 1.1 and later). Betas pass the automatic tests but may not have run on
+many knobs. To go back, choose **Stable** and press **Install channel version**:
+Home Assistant doesn't offer it itself, because it's older. When a beta's notes
+say the blueprint changed, import it from the
+[beta branch](https://github.com/rclapp/ha-volume-knob/blob/beta/blueprints/automation/volume_knob.yaml).
+
 Nothing on your network can upload firmware to the knob; it only installs
 this project's releases. Want Home Assistant's connection to the knob
 encrypted with your own key too? See

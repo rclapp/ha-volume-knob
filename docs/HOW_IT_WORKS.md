@@ -364,7 +364,7 @@ Known limits, roughly in order of how much you'd notice them:
 | Album art says "Artwork didn't load" | The download timed out (4 s), usually on a weak or crowded Wi-Fi link. The next song tries again. Move the knob closer to an access point, or onto a quieter one. |
 | Album art never shows | Check the art is a JPEG (Spotify's is). If Home Assistant isn't on port 8123, set **Home Assistant URL for album art** in the automation. The knob's logs show the URL it tried. |
 | Knob says "No Wi-Fi. Tap to allow setup" | It lost its network for over a minute. If the router is just restarting, wait; otherwise tap and set it up over Bluetooth ([Changing Wi-Fi](SECURITY.md#changing-wi-fi)). |
-| No firmware update offered | The knob checks every 6 hours; restart it to check now. Knobs on the extra secure setup never get GitHub updates, by design. |
+| No firmware update offered | The knob checks every 6 hours; press **Check for updates** on its device page to check now. Knobs on the extra secure setup never get GitHub updates, by design. |
 | Update fails | Check the knob's logs for "Failed to fetch manifest" (no internet, or the time isn't set yet after a restart: wait a minute and retry). |
 | "Not connected" | The knob isn't connected to Home Assistant: check the ESPHome integration, and Wi-Fi signal under Settings → About. |
 | Screen stays dark after a restart | Firmware 0.7.1 and later always start lit. Touch or turn to wake. |

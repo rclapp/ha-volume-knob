@@ -29,3 +29,11 @@ ota:
 
 update:
   - id: !remove github_update
+
+# Channel and buttons for that updater.
+select:
+  - id: !remove update_channel
+
+button:
+  - id: !remove update_check
+  - id: !remove update_install

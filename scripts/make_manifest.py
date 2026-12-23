@@ -25,6 +25,8 @@ def project_version(config_text: str) -> str:
 
 
 def build_manifest(version: str, factory_name: str, ota_name: str, ota_bytes: bytes) -> dict:
+    # A beta's notes are on its own branch until it is released.
+    branch = "beta" if "-beta" in version else "main"
     return {
         "name": "Volume Knob",
         "version": version,
@@ -38,7 +40,7 @@ def build_manifest(version: str, factory_name: str, ota_name: str, ota_bytes: by
                     "path": ota_name,
                     "md5": hashlib.md5(ota_bytes).hexdigest(),
                     "summary": f"Volume Knob {version}",
-                    "release_url": "https://github.com/rclapp/ha-volume-knob/blob/main/CHANGELOG.md",
+                    "release_url": f"https://github.com/rclapp/ha-volume-knob/blob/{branch}/CHANGELOG.md",
                 },
             }
         ],

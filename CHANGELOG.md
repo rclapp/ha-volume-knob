@@ -6,6 +6,13 @@ scenes → Blueprints → Rotary volume knob → ⋮ → Re-import blueprint**.
 
 ## 1.1.0
 
+### New
+
+- **Stable or beta updates.** Choose **Update channel** on the knob's device
+  page in Home Assistant. Stable is the default. **Check for updates** and
+  **Install channel version** are there too.
+- **Wake timing** on the device page shows how long the knob took to start.
+
 ### Better
 
 - **The knob stays awake while music plays,** so you can skip a song right

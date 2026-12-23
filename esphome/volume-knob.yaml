@@ -61,11 +61,12 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: rclapp.volume-knob
-    version: "1.1.0"
+    version: "1.1.0-beta.1"
   includes:
     - knob_logic.h
     - knob_wifi.h
     - knob_theme.h
+    - knob_update.h
     - knob_net.h
     - knob_dial.h
     - knob_sleep.h
@@ -128,6 +129,7 @@ api:
     # not start from the old one.
     - lambda: |-
         id(status_fresh) = false;
+        if (id(wake_ha_ms) == 0) id(wake_ha_ms) = millis();
         id(types_for_g) = "";
         id(song_asks) = 0;
         id(song_due_ms) = millis() + 1500;
@@ -216,6 +218,13 @@ api:
             // The speaker's name and dots. After quick swipes, an answer to
             // an earlier one doesn't undo the last (swipe_speaker).
             id(status_fresh) = true;
+            // How long this start took, to see how fast the knob wakes.
+            if (!id(wake_times).has_state()) {
+              char t[64];
+              snprintf(t, sizeof(t), "Wi-Fi %.1f s, Home Assistant %.1f s, song %.1f s",
+                       id(wake_wifi_ms) / 1000.0f, id(wake_ha_ms) / 1000.0f, millis() / 1000.0f);
+              id(wake_times).publish_state(t);
+            }
             if (id(swipe_index) == target_index) {
               id(swipe_index) = -1;
               // Turned before the new speaker answered: the turn starts from
@@ -379,8 +388,43 @@ update:
   - platform: http_request
     id: github_update
     name: Firmware
+    # Stable. "Update channel" below switches to the beta's (knob_update.h).
     source: https://rclapp.github.io/ha-volume-knob/firmware/volume-knob.manifest.json
     update_interval: 6h
+
+# On the knob's device page in Home Assistant.
+select:
+  - platform: template
+    id: update_channel
+    name: Update channel
+    icon: mdi:source-branch
+    entity_category: config
+    options: [Stable, Beta]
+    initial_option: Stable
+    optimistic: true
+    restore_value: true
+    # Also at start, with the saved choice, before the first check.
+    on_value:
+      - lambda: "knob_update_channel(i == 1);"
+      - delay: 1s
+      - lambda: "knob_update_check();"
+
+button:
+  - platform: template
+    id: update_check
+    name: Check for updates
+    icon: mdi:cloud-search-outline
+    entity_category: config
+    on_press:
+      - lambda: "knob_update_check();"
+  - platform: template
+    id: update_install
+    name: Install channel version
+    icon: mdi:cloud-download-outline
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(show_toast)->execute(knob_update_install() ? "Updating..." : "No update to install");
 
 dashboard_import:
   package_import_url: github://rclapp/ha-volume-knob/esphome/volume-knob.yaml@main
@@ -399,6 +443,7 @@ wifi:
   # every tap would keep going to it instead of the main screen.
   on_connect:
     - script.stop: ble_when_offline
+    - lambda: "if (id(wake_wifi_ms) == 0) id(wake_wifi_ms) = millis();"
     - ble.disable: {}
     - lambda: |-
         if (id(wifi_setup_waiting)) {
@@ -564,6 +609,13 @@ globals:
     type: int
     restore_value: true
     initial_value: "knob::SLEEP_DEFAULT"
+  # When this start reached Wi-Fi and Home Assistant (Wake timing).
+  - id: wake_wifi_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: wake_ha_ms
+    type: uint32_t
+    initial_value: "0"
   - id: sleep_idx_moved
     type: bool
     restore_value: true
@@ -2726,6 +2778,12 @@ sensor:
     name: Uptime
 
 text_sensor:
+  - platform: template
+    id: wake_times
+    name: Wake timing
+    icon: mdi:timer-outline
+    entity_category: diagnostic
+    update_interval: never
   - platform: wifi_info
     ip_address:
       id: ip_addr

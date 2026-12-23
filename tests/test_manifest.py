@@ -1,6 +1,7 @@
 """The firmware manifest the knob's updater and the site's installer read."""
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ CONFIG = ROOT / "esphome" / "volume-knob.yaml"
 
 def test_reads_the_project_version_from_the_shared_config():
     v = make_manifest.project_version(CONFIG.read_text())
-    assert all(p.isdigit() for p in v.split(".")) and v.count(".") == 2
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-beta\.\d+)?", v)
 
 
 def test_missing_version_is_an_error():
@@ -45,6 +46,22 @@ def test_firmware_points_at_the_published_manifest():
     assert "verify_ssl: true" in text
     # No network upload port in the shared firmware.
     assert "platform: esphome" not in text.split("\nota:")[1].split("\n\n")[0]
+
+
+def test_channels_match_what_is_published():
+    base = "https://rclapp.github.io/ha-volume-knob/firmware/"
+    header = (ROOT / "esphome" / "knob_update.h").read_text()
+    urls = re.findall(r'"(https://[^"]+)"', header)
+    assert sorted(urls) == [base + "beta/volume-knob.manifest.json", base + "volume-knob.manifest.json"]
+    pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text()
+    assert "site/firmware/beta" in pages
+
+
+def test_release_notes_link_follows_the_channel():
+    def link(v):
+        return make_manifest.build_manifest(v, "f", "o", b"x")["builds"][0]["ota"]["release_url"]
+
+    assert "/blob/main/" in link("1.2.3") and "/blob/beta/" in link("1.2.3-beta.4")
 
 
 def test_command_line(tmp_path):
@@ -105,8 +122,6 @@ def test_each_install_button_only_fits_its_own_chip():
 
 def test_installer_script_is_pinned():
     # It writes firmware and sees the Wi-Fi password: only a version we tried.
-    import re
-
     site = (ROOT / "site" / "index.html").read_text()
     urls = re.findall(r'<script[^>]*src="([^"]+)"', site)
     assert urls and all(re.search(r"@\d+\.\d+\.\d+/", u) for u in urls)
@@ -118,4 +133,5 @@ def test_docs_link_to_the_install_section():
 
 def test_changelog_covers_this_version():
     v = make_manifest.project_version(CONFIG.read_text())
+    v = v.split("-")[0]  # a beta is on the way to that version
     assert f"## {v}\n" in (ROOT / "CHANGELOG.md").read_text()

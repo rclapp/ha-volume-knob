@@ -27,7 +27,8 @@ encryption key and is optional.
 | Someone with the knob in hand flashes it over USB | Possible, as with any ESP32 board. | Same. |
 
 **What you trust in the standard setup:** this GitHub repository. Whoever
-can publish to `main` can ship firmware to standard knobs. Only the owner
+can publish to `main` can ship firmware to standard knobs (or to `beta`,
+for knobs on the beta channel). Only the owner
 can, and every change is public in the commit history.
 
 ## Extra secure setup
@@ -96,6 +97,13 @@ Keep `secrets.yaml`: every later build needs the same key.
    update:
      - id: !remove github_update
 
+   select:
+     - id: !remove update_channel
+
+   button:
+     - id: !remove update_check
+     - id: !remove update_install
+
    wifi:
      ssid: !secret wifi_ssid
      password: !secret wifi_password
@@ -157,7 +165,8 @@ or Edge, click **Install the knob**, and choose **Change Wi-Fi**.
   knob trusts (a public one, such as Let's Encrypt); a self-signed one
   won't load.
 - **Update checks:** every 6 hours the standard firmware fetches
-  `firmware/volume-knob.manifest.json` from GitHub Pages over HTTPS. GitHub
+  `firmware/volume-knob.manifest.json` (or `firmware/beta/`, on the beta
+  channel) from GitHub Pages over HTTPS. GitHub
   sees the knob's public IP address, as for any web request.
 - **Nothing else:** no analytics, no accounts, no cloud service.
 

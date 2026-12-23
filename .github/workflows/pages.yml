@@ -4,6 +4,11 @@ name: Site and firmware (GitHub Pages)
 # firmware/volume-knob.manifest.json every 6 hours and Home Assistant
 # offers the update when its version is newer; the site's Install button
 # flashes new knobs from the same files.
+#
+# Two channels: main is stable (firmware/), and the last commit on the beta
+# branch that passed its tests is the beta (firmware/beta/). GitHub Pages
+# replaces the whole site each time, so both are built every time. The beta
+# workflow starts this one; it always runs from main.
 
 on:
   push:
@@ -15,9 +20,15 @@ on:
       - "scripts/make_manifest.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+    inputs:
+      beta_sha:
+        description: "Tested beta commit (empty: the last one that passed)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -33,6 +44,31 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Stable never ships a beta version
+        run: |
+          v=$(python -c "import sys; sys.path.insert(0, 'scripts'); import make_manifest as m; print(m.project_version(open('esphome/volume-knob.yaml').read()))")
+          echo "stable $v"
+          case "$v" in *-*) echo "::error::main has the beta version $v"; exit 1;; esac
+
+      - name: Find the beta
+        id: beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.beta_sha }}
+        run: |
+          if [ -z "$SHA" ]; then
+            SHA=$(gh run list -R "$GITHUB_REPOSITORY" --workflow beta.yml --branch beta \
+              --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+          fi
+          echo "beta commit: ${SHA:-none yet}"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.beta.outputs.sha != ''
+        with:
+          ref: ${{ steps.beta.outputs.sha }}
+          path: beta-src
 
       - uses: actions/setup-python@v5
         with:
@@ -64,6 +100,21 @@ jobs:
           cp "$(find second-chip/.esphome/build -name firmware.factory.bin | head -n 1)" site/firmware/second-chip.bin
           cp second-chip/second-chip.manifest.json site/firmware/
           ls -l site/firmware
+
+      # A beta that doesn't build must not hold back a stable release. Its
+      # knobs then find no update until the next beta.
+      - name: Build the beta
+        if: steps.beta.outputs.sha != ''
+        continue-on-error: ${{ inputs.beta_sha == '' }}
+        run: |
+          (cd beta-src && esphome compile esphome/volume-knob.yaml)
+          mkdir -p site/firmware/beta
+          cp "$(find beta-src/esphome/.esphome/build -name firmware.factory.bin | head -n 1)" site/firmware/beta/volume-knob.factory.bin
+          cp "$(find beta-src/esphome/.esphome/build -name firmware.ota.bin | head -n 1)" site/firmware/beta/volume-knob.ota.bin
+          python beta-src/scripts/make_manifest.py beta-src/esphome/volume-knob.yaml \
+            site/firmware/beta/volume-knob.factory.bin site/firmware/beta/volume-knob.ota.bin \
+            site/firmware/beta/volume-knob.manifest.json
+          ls -l site/firmware/beta
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
